@@ -115,6 +115,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     @Volatile private var fadingOutPlayer: MediaPlayer? = null
     private var nextPlayerTrack: Track? = null
     private var nextPlayerQueueIndex: Int = -1
+    private var nextPlayerStartPositionMs: Long = 0L
     @Volatile private var isNextPlayerPrepared: Boolean = false
     private var nextPlayerGeneration: Long = 0L
     private var currentAudioSessionId: Int = 0
@@ -214,6 +215,9 @@ class AudioPlayerEngine private constructor(private val context: Context) {
 
     private val _crossfadeDurationSec = MutableStateFlow(DEFAULT_CROSSFADE_SEC)
     val crossfadeDurationSec: StateFlow<Int> = _crossfadeDurationSec.asStateFlow()
+
+    private val _isRandomMixEnabled = MutableStateFlow(false)
+    val isRandomMixEnabled: StateFlow<Boolean> = _isRandomMixEnabled.asStateFlow()
 
     private val _isBuffering = MutableStateFlow(false)
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
@@ -380,6 +384,11 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val savedCrossfadeSec = prefs.getInt("crossfade_duration_sec", DEFAULT_CROSSFADE_SEC)
             .coerceIn(0, MAX_CROSSFADE_SEC)
         _crossfadeDurationSec.value = savedCrossfadeSec
+        val savedRandomMix = prefs.getBoolean("random_mix_enabled", false)
+        _isRandomMixEnabled.value = savedRandomMix
+        if (savedRandomMix) {
+            _isShuffle.value = true
+        }
         _customPresets.value = loadCustomPresets()
         startProgressPolling()
         PlaybackControlReceiver.audioPlayerEngine = this
@@ -792,9 +801,24 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         invalidateAndPrepareNextPlayer()
     }
 
-    fun playTrack(track: Track, startPositionMs: Long = 0L, crossfadeOverrideMs: Long? = null) {
+    fun playTrack(
+        track: Track,
+        startPositionMs: Long = 0L,
+        crossfadeOverrideMs: Long? = null,
+        allowCrossfade: Boolean = true
+    ) {
+        val allowRandomMix = (startPositionMs == 0L && allowCrossfade)
+        val effectiveStartMs = if (startPositionMs > 0L) {
+            startPositionMs
+        } else if (allowRandomMix) {
+            resolveRandomMixStartMs(track)
+        } else {
+            0L
+        }
+        val allowRandomMixFallback = (allowRandomMix && effectiveStartMs == 0L)
+
         val baseFade = crossfadeOverrideMs ?: manualSkipCrossfadeMs()
-        val shouldSmoothCrossfade = startPositionMs == 0L &&
+        val shouldSmoothCrossfade = allowCrossfade &&
             _isGaplessEnabled.value &&
             baseFade > 0L &&
             _isPlaying.value &&
@@ -817,7 +841,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         _durationMs.value = if (track.isLiveRadio) 0L else track.durationMs
         plannedNextIndex = null
 
-        _currentPositionMs.value = startPositionMs
+        _currentPositionMs.value = effectiveStartMs
 
         requestAudioFocus()
         registerBecomingNoisyReceiver()
@@ -879,7 +903,8 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                             onPrimaryMediaPlayerPrepared(
                                 player = mp,
                                 track = track,
-                                actualStartMs = startPositionMs,
+                                actualStartMs = effectiveStartMs,
+                                allowRandomMixFallback = allowRandomMixFallback,
                                 shouldSmoothCrossfade = shouldSmoothCrossfade,
                                 prevSessionId = prevSessionId,
                                 fadeDurationMs = fadeDurationMs
@@ -891,7 +916,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                         cachedFile.delete()
                         withContext(Dispatchers.Main) {
                             if (asyncGen == primaryPlayerGeneration) {
-                                playTrack(track, startPositionMs, crossfadeOverrideMs)
+                                playTrack(track, startPositionMs, crossfadeOverrideMs, allowCrossfade)
                             }
                         }
                     }
@@ -957,7 +982,8 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                             onPrimaryMediaPlayerPrepared(
                                 player = preparedMp,
                                 track = track,
-                                actualStartMs = startPositionMs,
+                                actualStartMs = effectiveStartMs,
+                                allowRandomMixFallback = allowRandomMixFallback,
                                 shouldSmoothCrossfade = shouldSmoothCrossfade,
                                 prevSessionId = prevSessionId,
                                 fadeDurationMs = fadeDurationMs
@@ -1026,7 +1052,8 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             onPrimaryMediaPlayerPrepared(
                 player = player,
                 track = track,
-                actualStartMs = startPositionMs,
+                actualStartMs = effectiveStartMs,
+                allowRandomMixFallback = allowRandomMixFallback,
                 shouldSmoothCrossfade = shouldSmoothCrossfade,
                 prevSessionId = prevSessionId,
                 fadeDurationMs = fadeDurationMs
@@ -1054,12 +1081,25 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         player: MediaPlayer,
         track: Track,
         actualStartMs: Long,
+        allowRandomMixFallback: Boolean = false,
         shouldSmoothCrossfade: Boolean,
         prevSessionId: Int,
         fadeDurationMs: Long
     ) {
-        if (!track.isLiveRadio && actualStartMs > 0 && actualStartMs < track.durationMs) {
-            try { player.seekTo(actualStartMs.toInt()) } catch (_: Exception) {}
+        val mediaDur = try { player.duration.toLong() } catch (_: Exception) { 0L }
+        val knownDur = if (mediaDur > 0L) mediaDur else track.durationMs
+        val resolvedStartMs = if (actualStartMs > 0L) {
+            actualStartMs
+        } else if (allowRandomMixFallback) {
+            resolveRandomMixStartMs(track, knownDur)
+        } else {
+            0L
+        }
+        if (!track.isLiveRadio && resolvedStartMs > 0 && resolvedStartMs < knownDur) {
+            try {
+                player.seekTo(resolvedStartMs.toInt())
+                _currentPositionMs.value = resolvedStartMs
+            } catch (_: Exception) {}
         }
         if (shouldSmoothCrossfade) {
             try { player.setVolume(0f, 0f) } catch (_: Exception) {}
@@ -1069,14 +1109,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val newSessionId = try { player.audioSessionId } catch (_: Exception) { 0 }
         acquireWakeLock()
         _isPlaying.value = true
-        _durationMs.value = if (track.isLiveRadio) {
-            0L
-        } else {
-            try {
-                val d = player.duration.toLong()
-                if (d > 0L) d else track.durationMs
-            } catch (_: Exception) { track.durationMs }
-        }
+        _durationMs.value = if (track.isLiveRadio) 0L else knownDur
 
         if (shouldSmoothCrossfade && prevSessionId != 0 && newSessionId == prevSessionId) {
             try {
@@ -1598,7 +1631,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             pausePlayback()
         } else {
             // If restored on app start or new session, start from the saved timestamp
-            playTrack(current, _currentPositionMs.value)
+            playTrack(current, _currentPositionMs.value, allowCrossfade = false)
         }
     }
 
@@ -1652,7 +1685,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             return if (currentQueueIndex in queue.indices) currentQueueIndex else 0
         }
 
-        if (_isShuffle.value) {
+        if (_isShuffle.value || _isRandomMixEnabled.value) {
             val existing = plannedNextIndex
             if (existing != null && existing in queue.indices && (queue.size == 1 || existing != currentQueueIndex)) {
                 return existing
@@ -1709,6 +1742,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         nextPlayer = null
         nextPlayerTrack = null
         nextPlayerQueueIndex = -1
+        nextPlayerStartPositionMs = 0L
         isNextPlayerPrepared = false
         plannedNextIndex = null
 
@@ -1768,6 +1802,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val armedIdx = nextPlayerQueueIndex
 
         val oldPrimary = primaryPlayer
+        val incomingStartMs = nextPlayerStartPositionMs
         primaryPlayer = armedNext
         if (_currentTrack.value?.isOnlineStream != true) {
             try { oldPrimary?.setNextMediaPlayer(null) } catch (_: Exception) {}
@@ -1776,6 +1811,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         nextPlayer = null
         nextPlayerTrack = null
         nextPlayerQueueIndex = -1
+        nextPlayerStartPositionMs = 0L
         isNextPlayerPrepared = false
         plannedNextIndex = null
 
@@ -1787,6 +1823,12 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         _isPlaying.value = true
 
         try {
+            if (incomingStartMs > 0L) {
+                val cur = try { armedNext.currentPosition.toLong() } catch (_: Exception) { 0L }
+                if (cur < incomingStartMs - 1500L) {
+                    try { armedNext.seekTo(incomingStartMs.toInt()) } catch (_: Exception) {}
+                }
+            }
             armedNext.setVolume(1.0f, 1.0f)
             armedNext.start()
             armedNext.setOnCompletionListener { onTrackCompleted() }
@@ -1817,7 +1859,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             val d = armedNext.duration.toLong()
             if (d > 0) d else armedTrack.durationMs
         } catch (_: Exception) { armedTrack.durationMs }
-        _currentPositionMs.value = 0L
+        _currentPositionMs.value = if (incomingStartMs > 0L) incomingStartMs else 0L
 
         notifyPlaybackState()
         prepareNextPlayerForGapless()
@@ -1928,6 +1970,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val incoming = nextPlayer ?: return
         val incomingTrack = nextPlayerTrack ?: return
         val incomingIdx = nextPlayerQueueIndex
+        val incomingStartMs = nextPlayerStartPositionMs
 
         cancelCrossfade(restoreVolume = false)
         isCrossfading = true
@@ -1943,6 +1986,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         nextPlayer = null
         nextPlayerTrack = null
         nextPlayerQueueIndex = -1
+        nextPlayerStartPositionMs = 0L
         isNextPlayerPrepared = false
         plannedNextIndex = null
 
@@ -1951,6 +1995,12 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         _isPlaying.value = true
 
         try {
+            if (incomingStartMs > 0L) {
+                val cur = try { incoming.currentPosition.toLong() } catch (_: Exception) { 0L }
+                if (cur < incomingStartMs - 1500L) {
+                    try { incoming.seekTo(incomingStartMs.toInt()) } catch (_: Exception) {}
+                }
+            }
             incoming.setVolume(0f, 0f)
             incoming.start()
             incoming.setOnCompletionListener { onTrackCompleted() }
@@ -1983,7 +2033,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             val d = incoming.duration.toLong()
             if (d > 0) d else incomingTrack.durationMs
         } catch (_: Exception) { incomingTrack.durationMs }
-        _currentPositionMs.value = 0L
+        _currentPositionMs.value = if (incomingStartMs > 0L) incomingStartMs else 0L
         notifyPlaybackState()
 
         val speed = _playbackSpeed.value.coerceIn(0.5f, 1.5f)
@@ -2017,6 +2067,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         isNextPlayerPrepared = false
         nextPlayerTrack = null
         nextPlayerQueueIndex = -1
+        nextPlayerStartPositionMs = 0L
         if (_currentTrack.value?.isOnlineStream != true) {
             try { primaryPlayer?.setNextMediaPlayer(null) } catch (_: Exception) {}
         }
@@ -2085,9 +2136,16 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                 }
                 isNextPlayerPrepared = true
                 preparedMp.setOnCompletionListener { onTrackCompleted() }
+                val preparedDur = try { preparedMp.duration.toLong() } catch (_: Exception) { nextTrack.durationMs }
+                val seekMs = resolveRandomMixStartMs(nextTrack, preparedDur)
+                nextPlayerStartPositionMs = seekMs
+                if (seekMs > 0L && seekMs < preparedDur) {
+                    try { preparedMp.seekTo(seekMs.toInt()) } catch (_: Exception) {}
+                }
 
-                // Only arm hardware setNextMediaPlayer for local files; online cached tracks use equal-power crossfade cleanly
-                if (_isGaplessEnabled.value && !isOnlinePair) {
+                // Only arm hardware setNextMediaPlayer for local files starting at 0:00;
+                // Random Mix seeks incoming track so software crossfade/completion handoff preserves exact timestamp
+                if (_isGaplessEnabled.value && !isOnlinePair && seekMs == 0L) {
                     try {
                         primaryPlayer?.setNextMediaPlayer(preparedMp)
                         Log.d("AudioPlayerEngine", "Gapless nextPlayer pre-buffered & armed: ${nextTrack.title} (session=${preparedMp.audioSessionId})")
@@ -2240,6 +2298,30 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         if (clamped == 0 && isCrossfading) {
             cancelCrossfade(restoreVolume = true)
         }
+    }
+
+    fun toggleRandomMixMode() {
+        setRandomMixEnabled(!_isRandomMixEnabled.value)
+    }
+
+    fun setRandomMixEnabled(enabled: Boolean) {
+        _isRandomMixEnabled.value = enabled
+        prefs.edit().putBoolean("random_mix_enabled", enabled).apply()
+        if (enabled && !_isShuffle.value) {
+            _isShuffle.value = true
+        }
+        invalidateAndPrepareNextPlayer()
+    }
+
+    private fun resolveRandomMixStartMs(track: Track, durationOverrideMs: Long = track.durationMs): Long {
+        if (!_isRandomMixEnabled.value) return 0L
+        if (track.isOnlineStream || track.isLiveRadio) return 0L
+        if (track.audioPath.startsWith("synth_demo_")) return 0L
+        val dur = if (durationOverrideMs > 0L) durationOverrideMs else track.durationMs
+        if (dur <= 60_000L) return 0L
+        val randomPercent = 25 + kotlin.random.Random.nextInt(31) // 25..55 inclusive
+        val targetMs = (dur * randomPercent) / 100L
+        return targetMs.coerceIn(0L, (dur - 15_000L).coerceAtLeast(0L))
     }
 
     private fun autoCrossfadeMs(): Long = _crossfadeDurationSec.value * 1000L

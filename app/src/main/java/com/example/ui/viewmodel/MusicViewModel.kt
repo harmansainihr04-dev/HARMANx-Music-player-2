@@ -72,6 +72,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val repeatMode = playerEngine.repeatMode
     val isGaplessEnabled = playerEngine.isGaplessEnabled
     val crossfadeDurationSec = playerEngine.crossfadeDurationSec
+    val isRandomMixEnabled = playerEngine.isRandomMixEnabled
     val sleepTimerRemainingSec = playerEngine.sleepTimerRemainingSec
 
     // Equalizer & Spatial Audio state forwards
@@ -259,6 +260,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun cycleRepeatMode() = playerEngine.cycleRepeatMode()
     fun toggleGaplessMode() = playerEngine.toggleGaplessMode()
     fun setCrossfadeDuration(seconds: Int) = playerEngine.setCrossfadeDuration(seconds)
+    fun toggleRandomMixMode() = playerEngine.toggleRandomMixMode()
+    fun setRandomMixEnabled(enabled: Boolean) = playerEngine.setRandomMixEnabled(enabled)
     fun setSleepTimer(minutes: Int) = playerEngine.setSleepTimer(minutes)
     fun cancelSleepTimer() = playerEngine.cancelSleepTimer()
 

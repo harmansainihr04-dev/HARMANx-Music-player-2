@@ -183,6 +183,7 @@ fun AuraMusicApp(
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val isGaplessEnabled by viewModel.isGaplessEnabled.collectAsStateWithLifecycle()
     val crossfadeDurationSec by viewModel.crossfadeDurationSec.collectAsStateWithLifecycle()
+    val isRandomMixEnabled by viewModel.isRandomMixEnabled.collectAsStateWithLifecycle()
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
 
@@ -475,8 +476,10 @@ fun AuraMusicApp(
                 NavTab.SETTINGS -> SettingsScreen(
                     isGaplessEnabled = isGaplessEnabled,
                     crossfadeDurationSec = crossfadeDurationSec,
+                    isRandomMixEnabled = isRandomMixEnabled,
                     onToggleGapless = { viewModel.toggleGaplessMode() },
                     onCrossfadeDurationChange = { viewModel.setCrossfadeDuration(it) },
+                    onToggleRandomMix = { viewModel.toggleRandomMixMode() },
                     sleepTimerRemainingSec = sleepTimerRemainingSec,
                     onSetSleepTimer = { viewModel.setSleepTimer(it) },
                     cacheSizeBytes = cacheSizeBytes,
@@ -499,6 +502,7 @@ fun AuraMusicApp(
                 isShuffle = isShuffle,
                 repeatMode = repeatMode,
                 isGaplessEnabled = isGaplessEnabled,
+                isRandomMixEnabled = isRandomMixEnabled,
                 bassBoostLevel = bassBoostLevel,
                 isSlowedReverbEnabled = isSlowedReverbEnabled,
                 playlistQueue = playlistQueue,
@@ -510,6 +514,7 @@ fun AuraMusicApp(
                 onToggleShuffle = { viewModel.toggleShuffle() },
                 onCycleRepeatMode = { viewModel.cycleRepeatMode() },
                 onToggleGapless = { viewModel.toggleGaplessMode() },
+                onToggleRandomMix = { viewModel.toggleRandomMixMode() },
                 onToggleSlowedReverb = { viewModel.setSlowedReverbEnabled(!isSlowedReverbEnabled) },
                 onToggleFavorite = { track -> viewModel.toggleFavorite(track) },
                 onOpenEqualizer = {

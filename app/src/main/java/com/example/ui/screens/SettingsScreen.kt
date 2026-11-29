@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedButton
@@ -90,8 +91,10 @@ import com.example.ui.theme.FlacBadgeGreen
 fun SettingsScreen(
     isGaplessEnabled: Boolean,
     crossfadeDurationSec: Int = 5,
+    isRandomMixEnabled: Boolean = false,
     onToggleGapless: () -> Unit,
     onCrossfadeDurationChange: (Int) -> Unit = {},
+    onToggleRandomMix: () -> Unit = {},
     sleepTimerRemainingSec: Int? = null,
     onSetSleepTimer: (Int) -> Unit = {},
     cacheSizeBytes: Long = 0L,
@@ -253,6 +256,65 @@ fun SettingsScreen(
         }
 
 
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Random Mix Card (Starts local tracks > 60s randomly between 25% and 55% until end)
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp)),
+            colors = CardDefaults.cardColors(containerColor = CyberSurfaceDark)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shuffle,
+                        contentDescription = null,
+                        tint = if (isRandomMixEnabled) CyberNeonCyan else CyberElectricPurple,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Random Mix",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = CyberTextPrimary
+                            )
+                        )
+                        Text(
+                            text = "Starts local songs randomly at 25%–55% & plays till end",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = CyberTextSecondary,
+                                fontSize = 12.sp
+                            )
+                        )
+                    }
+                }
+
+                Switch(
+                    checked = isRandomMixEnabled,
+                    onCheckedChange = { onToggleRandomMix() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = CyberNeonCyan,
+                        checkedTrackColor = CyberSurfaceVariant
+                    ),
+                    modifier = Modifier.testTag("random_mix_setting_switch")
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 

@@ -93,6 +93,7 @@ fun FullPlayerModal(
     isShuffle: Boolean,
     repeatMode: RepeatMode,
     isGaplessEnabled: Boolean,
+    isRandomMixEnabled: Boolean = false,
     bassBoostLevel: Float,
     isSlowedReverbEnabled: Boolean = false,
     playlistQueue: List<Track>,
@@ -104,6 +105,7 @@ fun FullPlayerModal(
     onToggleShuffle: () -> Unit,
     onCycleRepeatMode: () -> Unit,
     onToggleGapless: () -> Unit,
+    onToggleRandomMix: () -> Unit = {},
     onToggleSlowedReverb: () -> Unit = {},
     onToggleFavorite: (Track) -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -487,7 +489,27 @@ fun FullPlayerModal(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Quick Random Mix Pill (25%-55% entry for local tracks)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (isRandomMixEnabled) CyberNeonCyan.copy(alpha = 0.22f) else CyberSurfaceDark)
+                    .clickable { onToggleRandomMix() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("random_mix_fullplayer_badge")
+            ) {
+                Text(
+                    text = if (isRandomMixEnabled) "🔀 Random Mix ON (25%–55%)" else "🔀 Random Mix OFF",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = if (isRandomMixEnabled) CyberNeonCyan else CyberTextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
         }
 
         // Up Next Queue Modal Sheet with arrange functionality
