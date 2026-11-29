@@ -64,7 +64,7 @@ class HarmanxMediaBrowserService : MediaBrowserService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startServiceInForeground()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startServiceInForeground() {

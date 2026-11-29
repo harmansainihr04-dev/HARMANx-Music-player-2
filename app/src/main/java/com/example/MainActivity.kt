@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Public
@@ -321,24 +320,6 @@ fun AuraMusicApp(
                     )
 
                     NavigationBarItem(
-                        selected = selectedTab == NavTab.EQUALIZER && !isFullPlayerVisible,
-                        onClick = {
-                            selectedTab = NavTab.EQUALIZER
-                            isFullPlayerVisible = false
-                        },
-                        icon = { Icon(Icons.Default.Equalizer, contentDescription = "Equalizer") },
-                        label = { Text("Equalizer", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = CyberNeonCyan,
-                            selectedTextColor = CyberNeonCyan,
-                            indicatorColor = CyberNeonCyan.copy(alpha = 0.15f),
-                            unselectedIconColor = CyberTextMuted,
-                            unselectedTextColor = CyberTextMuted
-                        ),
-                        modifier = Modifier.testTag("nav_tab_equalizer")
-                    )
-
-                    NavigationBarItem(
                         selected = selectedTab == NavTab.SETTINGS && !isFullPlayerVisible,
                         onClick = {
                             selectedTab = NavTab.SETTINGS
@@ -429,6 +410,15 @@ fun AuraMusicApp(
                     onAddToQueue = { track ->
                         viewModel.addToQueue(track)
                         Toast.makeText(context, "Added to queue: ${track.title}", Toast.LENGTH_SHORT).show()
+                    },
+                    onAddAllToQueue = { tracks ->
+                        val added = viewModel.addTracksToQueue(tracks)
+                        val msg = if (added > 0) {
+                            "Added $added songs to queue"
+                        } else {
+                            "All results are already in queue"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -494,10 +484,7 @@ fun AuraMusicApp(
                         viewModel.clearAppCaches()
                         Toast.makeText(context, "Preload & artwork cache cleared", Toast.LENGTH_SHORT).show()
                     },
-                    onScanStorageClick = { viewModel.scanDeviceAudioFiles() },
-                    isAuxSimulated = isAuxSimulated,
-                    isExternalAudioConnected = isExternalAudioConnected,
-                    onToggleSimulateAux = { viewModel.toggleSimulateAux() }
+                    onScanStorageClick = { viewModel.scanDeviceAudioFiles() }
                 )
             }
 

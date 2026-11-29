@@ -704,6 +704,35 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         invalidateAndPrepareNextPlayer()
     }
 
+    fun addTracksToQueue(tracks: List<Track>): Int {
+        if (tracks.isEmpty()) return 0
+        val current = _currentTrack.value
+        if (current == null) {
+            val distinctTracks = tracks.distinctBy { it.audioPath.ifBlank { it.id.toString() } }
+            if (distinctTracks.isEmpty()) return 0
+            setQueue(distinctTracks, 0)
+            return distinctTracks.size
+        }
+        val queue = _playlistQueue.value.toMutableList()
+        if (queue.none { it.id == current.id && it.audioPath == current.audioPath }) {
+            queue.add(0, current)
+            currentQueueIndex = 0
+        }
+        val existingKeys = queue.mapTo(HashSet()) { it.audioPath.ifBlank { it.id.toString() } }
+        val toAdd = mutableListOf<Track>()
+        for (t in tracks) {
+            val key = t.audioPath.ifBlank { t.id.toString() }
+            if (existingKeys.add(key)) {
+                toAdd.add(t)
+            }
+        }
+        if (toAdd.isEmpty()) return 0
+        queue.addAll(toAdd)
+        _playlistQueue.value = queue
+        invalidateAndPrepareNextPlayer()
+        return toAdd.size
+    }
+
     fun reorderQueue(fromIndex: Int, toIndex: Int) {
         val queue = _playlistQueue.value.toMutableList()
         if (fromIndex !in queue.indices || toIndex !in queue.indices || fromIndex == toIndex) return
@@ -2745,9 +2774,9 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     }
 
     companion object {
-        private const val DEFAULT_CROSSFADE_SEC = 7
+        private const val DEFAULT_CROSSFADE_SEC = 5
         private const val MAX_CROSSFADE_SEC = 12
-        private const val AUTO_CROSSFADE_MS = 7000L
+        private const val AUTO_CROSSFADE_MS = 5000L
         private const val MANUAL_SKIP_CROSSFADE_MS = 4000L
 
         @Volatile

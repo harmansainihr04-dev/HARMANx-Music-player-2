@@ -3,12 +3,15 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,8 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
@@ -45,13 +52,27 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CyberElectricPurple
@@ -62,15 +83,13 @@ import com.example.ui.theme.CyberTextMuted
 import com.example.ui.theme.CyberTextPrimary
 import com.example.ui.theme.CyberTextSecondary
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.filled.Headphones
 import com.example.BuildConfig
-import com.example.ui.theme.EqNeonGreen
 import com.example.ui.theme.FlacBadgeGreen
 
 @Composable
 fun SettingsScreen(
     isGaplessEnabled: Boolean,
-    crossfadeDurationSec: Int = 7,
+    crossfadeDurationSec: Int = 5,
     onToggleGapless: () -> Unit,
     onCrossfadeDurationChange: (Int) -> Unit = {},
     sleepTimerRemainingSec: Int? = null,
@@ -78,9 +97,6 @@ fun SettingsScreen(
     cacheSizeBytes: Long = 0L,
     onClearCache: () -> Unit = {},
     onScanStorageClick: () -> Unit,
-    isAuxSimulated: Boolean = false,
-    isExternalAudioConnected: Boolean = false,
-    onToggleSimulateAux: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -223,7 +239,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted)
                             )
                             Text(
-                                text = "Default: 7s end / 4s skip",
+                                text = "Default: 5s end / 4s skip",
                                 style = MaterialTheme.typography.labelSmall.copy(color = CyberTextSecondary)
                             )
                             Text(
@@ -241,6 +257,36 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Sleep Timer Card (Smooth Volume Fade-Out)
+        val contextForTimer = LocalContext.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+        var customMinutesText by remember { mutableStateOf("") }
+        var selectedPresetMinutes by remember(sleepTimerRemainingSec == null) {
+            mutableStateOf<Int?>(null)
+        }
+
+        val applyCustomTimer: () -> Unit = {
+            val mins = customMinutesText.trim().toIntOrNull()
+            if (mins != null && mins > 0) {
+                val clamped = mins.coerceAtMost(999)
+                selectedPresetMinutes = null
+                onSetSleepTimer(clamped)
+                customMinutesText = clamped.toString()
+                keyboardController?.hide()
+                focusManager.clearFocus()
+                Toast.makeText(contextForTimer, "Sleep timer set for $clamped min", Toast.LENGTH_SHORT).show()
+            } else if (mins == 0) {
+                selectedPresetMinutes = null
+                onSetSleepTimer(0)
+                customMinutesText = ""
+                keyboardController?.hide()
+                focusManager.clearFocus()
+                Toast.makeText(contextForTimer, "Sleep timer turned off", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(contextForTimer, "Enter valid minutes (1-999)", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -257,7 +303,12 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Bedtime,
                             contentDescription = null,
@@ -288,6 +339,86 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    // Manual Minutes Input Box (Top-Right)
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CyberSurfaceVariant)
+                            .border(
+                                1.dp,
+                                if (customMinutesText.isNotEmpty()) CyberNeonCyan.copy(alpha = 0.65f)
+                                else CyberTextMuted.copy(alpha = 0.3f),
+                                RoundedCornerShape(10.dp)
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .fillMaxHeight()
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (customMinutesText.isEmpty()) {
+                                Text(
+                                    text = "min",
+                                    color = CyberTextMuted,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            BasicTextField(
+                                value = customMinutesText,
+                                onValueChange = { input ->
+                                    val digits = input.filter { it.isDigit() }.take(3)
+                                    customMinutesText = digits
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = CyberNeonCyan,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                ),
+                                cursorBrush = SolidColor(CyberNeonCyan),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { applyCustomTimer() }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sleep_timer_manual_input")
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(CyberTextMuted.copy(alpha = 0.25f))
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clickable { applyCustomTimer() }
+                                .padding(horizontal = 12.dp)
+                                .testTag("sleep_timer_manual_set_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Set",
+                                color = CyberNeonCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -298,11 +429,26 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     timerOptions.forEach { (minutes, label) ->
-                        val isSelected = if (minutes == 0) sleepTimerRemainingSec == null
-                        else sleepTimerRemainingSec != null && ((sleepTimerRemainingSec + 59) / 60) in (minutes - 14)..minutes
+                        val isSelected = if (minutes == 0) {
+                            sleepTimerRemainingSec == null
+                        } else {
+                            sleepTimerRemainingSec != null && (
+                                selectedPresetMinutes == minutes ||
+                                    (selectedPresetMinutes == null && customMinutesText.isEmpty() && ((sleepTimerRemainingSec + 59) / 60) in (minutes - 14)..minutes)
+                            )
+                        }
                         FilterChip(
                             selected = isSelected,
-                            onClick = { onSetSleepTimer(minutes) },
+                            onClick = {
+                                if (minutes == 0) {
+                                    selectedPresetMinutes = null
+                                    customMinutesText = ""
+                                } else {
+                                    selectedPresetMinutes = minutes
+                                    customMinutesText = ""
+                                }
+                                onSetSleepTimer(minutes)
+                            },
                             label = {
                                 Text(
                                     text = label,
@@ -535,77 +681,6 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Simulate Aux Audio (Developer / Emulator Audio Routing Test) Card
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .border(
-                    1.dp,
-                    if (isAuxSimulated) EqNeonGreen.copy(alpha = 0.6f) else CyberSurfaceVariant,
-                    RoundedCornerShape(16.dp)
-                ),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isAuxSimulated) CyberSurfaceDark.copy(alpha = 0.95f) else CyberSurfaceDark
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isAuxSimulated) EqNeonGreen.copy(alpha = 0.18f)
-                                else if (isExternalAudioConnected) CyberNeonCyan.copy(alpha = 0.18f)
-                                else CyberSurfaceVariant
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Headphones,
-                            contentDescription = "External Audio / Aux",
-                            tint = if (isAuxSimulated) EqNeonGreen else if (isExternalAudioConnected) CyberNeonCyan else CyberTextMuted,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Text(
-                        text = "Simulate Aux (Test)",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = CyberTextPrimary
-                        )
-                    )
-                }
-
-                Switch(
-                    checked = isAuxSimulated,
-                    onCheckedChange = { onToggleSimulateAux() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = EqNeonGreen,
-                        checkedTrackColor = EqNeonGreen.copy(alpha = 0.35f),
-                        uncheckedThumbColor = CyberTextMuted,
-                        uncheckedTrackColor = CyberSurfaceVariant
-                    ),
-                    modifier = Modifier.testTag("simulate_aux_setting_switch")
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
         // Background Playback & Battery Optimization Card
         Card(
             modifier = Modifier
@@ -673,15 +748,40 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Info Card
+        // Info & Creator Card
+        val infoContext = LocalContext.current
         Surface(
+            onClick = {
+                try {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.instagram.com/harm4n_saini")
+                    )
+                    infoContext.startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        infoContext,
+                        "Instagram: @harm4n_saini",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp)),
-            color = CyberSurfaceDark
+                .clip(RoundedCornerShape(16.dp))
+                .border(
+                    1.dp,
+                    CyberNeonCyan.copy(alpha = 0.2f),
+                    RoundedCornerShape(16.dp)
+                )
+                .testTag("settings_creator_instagram_card"),
+            color = CyberSurfaceDark,
+            shape = RoundedCornerShape(16.dp)
         ) {
             Row(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -690,10 +790,41 @@ fun SettingsScreen(
                     tint = CyberTextMuted,
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "HARMANX Music Player • v${BuildConfig.VERSION_NAME} • Hi-Res & Online Engine",
-                    style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "HARMANX Music Player • v${BuildConfig.VERSION_NAME} • Hi-Res & Online Engine",
+                        style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = CyberTextSecondary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            ) {
+                                append("Created by ")
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    color = CyberNeonCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            ) {
+                                append("@harm4n_saini")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = "Open Instagram @harm4n_saini",
+                    tint = CyberNeonCyan,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

@@ -149,6 +149,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playerEngine.addToQueue(track)
     }
 
+    fun addTracksToQueue(tracks: List<Track>): Int {
+        return playerEngine.addTracksToQueue(tracks)
+    }
+
     fun reorderQueue(fromIndex: Int, toIndex: Int) {
         playerEngine.reorderQueue(fromIndex, toIndex)
     }

@@ -107,6 +107,7 @@ fun OnlineScreen(
     onPlayTrackFromList: (List<Track>, Int) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    onAddAllToQueue: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(OnlineModeTab.ITUNES_SONGS) }
@@ -525,21 +526,83 @@ fun OnlineScreen(
             }
 
             else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)
-                ) {
-                    itemsIndexed(displayedItems, key = { index, t -> "${t.id}_${t.audioPath}_$index" }) { index, track ->
-                        val isCurrent = currentPlayingTrack?.audioPath == track.audioPath
-                        OnlineTrackItemCard(
-                            track = track,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && isPlaying,
-                            onClick = { onPlayTrackFromList(displayedItems, index) },
-                            onPlayNext = { onPlayNext(track) },
-                            onAddToQueue = { onAddToQueue(track) }
-                        )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (selectedTab == OnlineModeTab.ITUNES_SONGS && displayedItems.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${displayedItems.size} songs • ${activeQuery.ifBlank { "iTunes" }}",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = CyberTextSecondary,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
+
+                            Surface(
+                                onClick = { onAddAllToQueue(displayedItems) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = CyberNeonCyan.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .border(
+                                        1.dp,
+                                        CyberNeonCyan.copy(alpha = 0.45f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .testTag("online_queue_all_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.QueueMusic,
+                                        contentDescription = "Queue All Search Results",
+                                        tint = CyberNeonCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Queue All",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = CyberNeonCyan
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)
+                    ) {
+                        itemsIndexed(displayedItems, key = { index, t -> "${t.id}_${t.audioPath}_$index" }) { index, track ->
+                            val isCurrent = currentPlayingTrack?.audioPath == track.audioPath
+                            OnlineTrackItemCard(
+                                track = track,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                onClick = { onPlayTrackFromList(displayedItems, index) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) }
+                            )
+                        }
                     }
                 }
             }
