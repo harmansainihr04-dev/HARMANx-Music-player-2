@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class FilterMode {
-    ALL, FLAC_ONLY, FAVORITES
+    ALL, FLAC_ONLY, FAVORITES, PLAYLISTS
 }
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -55,7 +55,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         query to filter
     }.flatMapLatest { (query, filter) ->
         when (filter) {
-            FilterMode.ALL -> repository.searchTracks(query)
+            FilterMode.ALL, FilterMode.PLAYLISTS -> repository.searchTracks(query)
             FilterMode.FLAC_ONLY -> repository.flacTracks
             FilterMode.FAVORITES -> repository.favoriteTracks
         }
@@ -132,6 +132,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var radioLoadJob: Job? = null
 
     init {
+        com.example.data.network.OnlineArtworkCache.loadPersisted(application)
         viewModelScope.launch {
             repository.initializePreloadedData()
         }
@@ -346,6 +347,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun addOnlineTrackToPlaylist(playlistId: Long, track: Track) {
+        viewModelScope.launch {
+            com.example.data.network.OnlineArtworkCache.persist(getApplication(), track.audioPath)
+            repository.addOnlineTrackToPlaylist(playlistId, track)
         }
     }
 

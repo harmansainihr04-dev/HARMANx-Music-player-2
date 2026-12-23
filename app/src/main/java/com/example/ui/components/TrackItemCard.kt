@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Playlist
 import com.example.data.model.Track
+import com.example.data.network.isLiveRadio
+import com.example.data.network.isOnlineStream
 import com.example.ui.theme.CyberCardBorder
 import com.example.ui.theme.CyberElectricPurple
 import com.example.ui.theme.CyberNeonCyan
@@ -118,8 +120,27 @@ fun TrackItemCard(
                             fontSize = 15.sp
                         ),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (track.isOnlineStream) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(CyberElectricPurple.copy(alpha = 0.24f))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (track.isLiveRadio) "LIVE" else "30s",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = CyberElectricPurple
+                                )
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.padding(top = 2.dp))

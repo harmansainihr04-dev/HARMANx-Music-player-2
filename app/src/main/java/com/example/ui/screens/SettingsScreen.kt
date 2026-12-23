@@ -295,7 +295,7 @@ fun SettingsScreen(
                             )
                         )
                         Text(
-                            text = "Starts local songs randomly at 25%–55% & plays till end",
+                            text = "Starts local songs at 25%–55% & mixes out at 70%–85%",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = CyberTextSecondary,
                                 fontSize = 12.sp

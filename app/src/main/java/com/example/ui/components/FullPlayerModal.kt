@@ -501,7 +501,7 @@ fun FullPlayerModal(
                     .testTag("random_mix_fullplayer_badge")
             ) {
                 Text(
-                    text = if (isRandomMixEnabled) "🔀 Random Mix ON (25%–55%)" else "🔀 Random Mix OFF",
+                    text = if (isRandomMixEnabled) "🔀 Random Mix ON (25–55% → 70–85%)" else "🔀 Random Mix OFF",
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = if (isRandomMixEnabled) CyberNeonCyan else CyberTextMuted,
                         fontWeight = FontWeight.Bold

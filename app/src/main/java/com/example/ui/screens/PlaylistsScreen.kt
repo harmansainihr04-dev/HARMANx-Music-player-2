@@ -91,8 +91,63 @@ fun PlaylistsScreen(
     onAddToQueue: (Track) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    PlaylistsContent(
+        playlists = playlists,
+        currentPlayingTrack = currentPlayingTrack,
+        isPlaying = isPlaying,
+        onCreatePlaylist = onCreatePlaylist,
+        onDeletePlaylist = onDeletePlaylist,
+        onGetPlaylistTracks = onGetPlaylistTracks,
+        onPlayPlaylistTracks = onPlayPlaylistTracks,
+        onTrackClick = onTrackClick,
+        onToggleFavorite = onToggleFavorite,
+        onRemoveTrackFromPlaylist = onRemoveTrackFromPlaylist,
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue,
+        embedded = false,
+        searchQuery = "",
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlaylistsContent(
+    playlists: List<Playlist>,
+    currentPlayingTrack: Track?,
+    isPlaying: Boolean,
+    onCreatePlaylist: (String, String, Int) -> Unit,
+    onDeletePlaylist: (Long) -> Unit,
+    onGetPlaylistTracks: (Long) -> Flow<List<Track>>,
+    onPlayPlaylistTracks: (List<Track>, Int) -> Unit,
+    onTrackClick: (Track) -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    onRemoveTrackFromPlaylist: (Long, Long) -> Unit,
+    onPlayNext: (Track) -> Unit = {},
+    onAddToQueue: (Track) -> Unit = {},
+    embedded: Boolean = false,
+    searchQuery: String = "",
+    onDetailVisibilityChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var selectedPlaylistForDetail by remember { mutableStateOf<Playlist?>(null) }
+
+    val filteredPlaylists = remember(playlists, searchQuery) {
+        if (searchQuery.isBlank()) {
+            playlists
+        } else {
+            val q = searchQuery.trim()
+            playlists.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.description.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(selectedPlaylistForDetail) {
+        onDetailVisibilityChanged(selectedPlaylistForDetail != null)
+    }
 
     BackHandler(enabled = selectedPlaylistForDetail != null) {
         selectedPlaylistForDetail = null
@@ -111,27 +166,40 @@ fun PlaylistsScreen(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            if (!embedded) {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
-            // Screen Header
+            // Screen Header / Embedded Action Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                if (embedded) {
                     Text(
-                        text = "PLAYLISTS",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            color = CyberNeonCyan,
-                            letterSpacing = 2.sp
+                        text = "PLAYLISTS (${filteredPlaylists.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = CyberTextMuted,
+                            letterSpacing = 1.sp
                         )
                     )
-                    Text(
-                        text = "Custom FLAC Collections",
-                        style = MaterialTheme.typography.labelSmall.copy(color = CyberTextSecondary)
-                    )
+                } else {
+                    Column {
+                        Text(
+                            text = "PLAYLISTS",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Black,
+                                color = CyberNeonCyan,
+                                letterSpacing = 2.sp
+                            )
+                        )
+                        Text(
+                            text = "Custom Collections",
+                            style = MaterialTheme.typography.labelSmall.copy(color = CyberTextSecondary)
+                        )
+                    }
                 }
 
                 Button(
@@ -141,35 +209,49 @@ fun PlaylistsScreen(
                         contentColor = Color.Black
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("create_playlist_btn")
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("create_playlist_btn")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("New Playlist", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(if (embedded) "New" else "New Playlist", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (embedded) 10.dp else 16.dp))
 
             // Playlists Grid
-            if (playlists.isEmpty()) {
+            if (filteredPlaylists.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "No playlists created yet",
-                        style = MaterialTheme.typography.bodyLarge.copy(color = CyberTextMuted)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.PlaylistPlay,
+                            contentDescription = null,
+                            tint = CyberTextMuted,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (searchQuery.isBlank()) "No playlists created yet" else "No matching playlists",
+                            style = MaterialTheme.typography.bodyLarge.copy(color = CyberTextMuted)
+                        )
+                    }
                 }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(playlists, key = { it.id }) { playlist ->
+                    items(filteredPlaylists, key = { it.id }) { playlist ->
                         val gradient = gradientPresets[playlist.coverGradientIndex % gradientPresets.size]
 
                         Card(
@@ -185,7 +267,7 @@ fun PlaylistsScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(Brush.verticalGradient(gradient.map { it.copy(alpha = 0.35f) }))
-                                    .padding(14.dp)
+                                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 14.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.fillMaxSize(),
@@ -217,7 +299,7 @@ fun PlaylistsScreen(
                                         if (!playlist.isSystemPlaylist) {
                                             IconButton(
                                                 onClick = { onDeletePlaylist(playlist.id) },
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.testTag("delete_playlist_btn_${playlist.id}")
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Delete,
@@ -229,7 +311,7 @@ fun PlaylistsScreen(
                                         }
                                     }
 
-                                    Column {
+                                    Column(modifier = Modifier.padding(end = 8.dp)) {
                                         Text(
                                             text = playlist.name,
                                             style = MaterialTheme.typography.titleMedium.copy(

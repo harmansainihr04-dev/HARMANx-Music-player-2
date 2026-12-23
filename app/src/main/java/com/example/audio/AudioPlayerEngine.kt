@@ -122,6 +122,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     private var plannedNextIndex: Int? = null
     @Volatile private var isCrossfading: Boolean = false
     @Volatile private var preloadTriggeredForCurrentTrack: Boolean = false
+    @Volatile private var randomMixExitCutMs: Long = 0L
     private var crossfadeJob: Job? = null
     private var progressLoopJob: Job? = null
     private var prepareTimeoutJob: Job? = null
@@ -329,18 +330,39 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                                     }
                                 }
                             }
-                            if (!isLive && _isGaplessEnabled.value && configuredAutoMs > 0L && dur > 3000L && !isCrossfading) {
-                                val effectiveCrossfadeMs = minOf(configuredAutoMs, (dur / 2L).coerceAtLeast(1000L))
-                                val remainingMs = dur - curPos
+                            if (!isLive && !isCrossfading && dur > 3000L) {
+                                val exitCut = randomMixExitCutMs
+                                val hasEarlyExit = _isRandomMixEnabled.value &&
+                                    activeTrack != null &&
+                                    !activeTrack.isOnlineStream &&
+                                    exitCut in 1L..dur
+                                val effectiveExitTargetMs = if (hasEarlyExit) exitCut else dur
 
-                                if (remainingMs in 1L..effectiveCrossfadeMs) {
+                                if (_isGaplessEnabled.value && configuredAutoMs > 0L) {
+                                    val effectiveCrossfadeMs = minOf(configuredAutoMs, (dur / 2L).coerceAtLeast(1000L))
+                                    val remainingMs = effectiveExitTargetMs - curPos
+
+                                    if (remainingMs in 1L..effectiveCrossfadeMs) {
+                                        handler.post {
+                                            if (!isCrossfading) {
+                                                if (isNextPlayerPrepared && nextPlayer != null) {
+                                                    startCrossfadeTransition(remainingMs)
+                                                } else {
+                                                    triggerAutoCrossfadeNext(remainingMs)
+                                                }
+                                            }
+                                        }
+                                    } else if (hasEarlyExit && curPos >= exitCut) {
+                                        handler.post {
+                                            if (!isCrossfading) {
+                                                onTrackCompleted()
+                                            }
+                                        }
+                                    }
+                                } else if (hasEarlyExit && curPos >= exitCut) {
                                     handler.post {
                                         if (!isCrossfading) {
-                                            if (isNextPlayerPrepared && nextPlayer != null) {
-                                                startCrossfadeTransition(remainingMs)
-                                            } else {
-                                                triggerAutoCrossfadeNext(remainingMs)
-                                            }
+                                            onTrackCompleted()
                                         }
                                     }
                                 }
@@ -1110,6 +1132,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         acquireWakeLock()
         _isPlaying.value = true
         _durationMs.value = if (track.isLiveRadio) 0L else knownDur
+        randomMixExitCutMs = resolveRandomMixExitCutMs(track, knownDur, resolvedStartMs)
 
         if (shouldSmoothCrossfade && prevSessionId != 0 && newSessionId == prevSessionId) {
             try {
@@ -1783,13 +1806,16 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             applyPlaybackSpeedTo(armedNext)
         }
 
-        _durationMs.value = try {
+        val newDur = try {
             val d = armedNext.duration.toLong()
             if (d > 0) d else armedTrack.durationMs
         } catch (_: Exception) { armedTrack.durationMs }
-        _currentPositionMs.value = try {
+        val newPos = try {
             armedNext.currentPosition.toLong().coerceAtLeast(0L)
         } catch (_: Exception) { 0L }
+        _durationMs.value = newDur
+        _currentPositionMs.value = newPos
+        randomMixExitCutMs = resolveRandomMixExitCutMs(armedTrack, newDur, newPos)
 
         notifyPlaybackState()
         prepareNextPlayerForGapless()
@@ -1855,11 +1881,14 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             applyPlaybackSpeedTo(armedNext)
         }
 
-        _durationMs.value = try {
+        val newDur = try {
             val d = armedNext.duration.toLong()
             if (d > 0) d else armedTrack.durationMs
         } catch (_: Exception) { armedTrack.durationMs }
-        _currentPositionMs.value = if (incomingStartMs > 0L) incomingStartMs else 0L
+        val newPos = if (incomingStartMs > 0L) incomingStartMs else 0L
+        _durationMs.value = newDur
+        _currentPositionMs.value = newPos
+        randomMixExitCutMs = resolveRandomMixExitCutMs(armedTrack, newDur, newPos)
 
         notifyPlaybackState()
         prepareNextPlayerForGapless()
@@ -2029,11 +2058,14 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             } catch (_: Exception) {}
         }
 
-        _durationMs.value = try {
+        val newDur = try {
             val d = incoming.duration.toLong()
             if (d > 0) d else incomingTrack.durationMs
         } catch (_: Exception) { incomingTrack.durationMs }
-        _currentPositionMs.value = if (incomingStartMs > 0L) incomingStartMs else 0L
+        val newPos = if (incomingStartMs > 0L) incomingStartMs else 0L
+        _durationMs.value = newDur
+        _currentPositionMs.value = newPos
+        randomMixExitCutMs = resolveRandomMixExitCutMs(incomingTrack, newDur, newPos)
         notifyPlaybackState()
 
         val speed = _playbackSpeed.value.coerceIn(0.5f, 1.5f)
@@ -2143,9 +2175,9 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                     try { preparedMp.seekTo(seekMs.toInt()) } catch (_: Exception) {}
                 }
 
-                // Only arm hardware setNextMediaPlayer for local files starting at 0:00;
-                // Random Mix seeks incoming track so software crossfade/completion handoff preserves exact timestamp
-                if (_isGaplessEnabled.value && !isOnlinePair && seekMs == 0L) {
+                // Only arm hardware setNextMediaPlayer for local files starting at 0:00 when Random Mix is OFF;
+                // Random Mix uses software crossfade/completion handoff to preserve exact start & 70%-85% exit points
+                if (_isGaplessEnabled.value && !isOnlinePair && seekMs == 0L && !_isRandomMixEnabled.value) {
                     try {
                         primaryPlayer?.setNextMediaPlayer(preparedMp)
                         Log.d("AudioPlayerEngine", "Gapless nextPlayer pre-buffered & armed: ${nextTrack.title} (session=${preparedMp.audioSessionId})")
@@ -2250,6 +2282,9 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val current = _currentTrack.value
         if (current?.isLiveRadio == true) return
         cancelCrossfade(restoreVolume = true)
+        if (randomMixExitCutMs > 0L && positionMs >= (randomMixExitCutMs - autoCrossfadeMs()).coerceAtLeast(0L)) {
+            randomMixExitCutMs = 0L
+        }
         _currentPositionMs.value = positionMs
         val player = primaryPlayer
         if (current?.isOnlineStream == true) {
@@ -2310,6 +2345,12 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         if (enabled && !_isShuffle.value) {
             _isShuffle.value = true
         }
+        val activeTrack = _currentTrack.value
+        randomMixExitCutMs = if (enabled && activeTrack != null && primaryPlayer != null) {
+            resolveRandomMixExitCutMs(activeTrack, _durationMs.value, _currentPositionMs.value)
+        } else {
+            0L
+        }
         invalidateAndPrepareNextPlayer()
     }
 
@@ -2322,6 +2363,26 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val randomPercent = 25 + kotlin.random.Random.nextInt(31) // 25..55 inclusive
         val targetMs = (dur * randomPercent) / 100L
         return targetMs.coerceIn(0L, (dur - 15_000L).coerceAtLeast(0L))
+    }
+
+    private fun resolveRandomMixExitCutMs(
+        track: Track,
+        durationMs: Long,
+        startPositionMs: Long
+    ): Long {
+        if (!_isRandomMixEnabled.value) return 0L
+        if (track.isOnlineStream || track.isLiveRadio) return 0L
+        if (track.audioPath.startsWith("synth_demo_")) return 0L
+        val dur = if (durationMs > 0L) durationMs else track.durationMs
+        if (dur <= 60_000L) return 0L
+        val randomExitPercent = 70 + kotlin.random.Random.nextInt(16) // 70..85 inclusive
+        val rawExitMs = (dur * randomExitPercent) / 100L
+        val minPlayMs = maxOf(autoCrossfadeMs() + 5_000L, 12_000L)
+        val safeExitMs = rawExitMs.coerceIn(
+            (startPositionMs + minPlayMs).coerceAtMost(dur - 2_000L),
+            (dur - 2_000L).coerceAtLeast(0L)
+        )
+        return if (startPositionMs < safeExitMs - 2_000L) safeExitMs else 0L
     }
 
     private fun autoCrossfadeMs(): Long = _crossfadeDurationSec.value * 1000L
@@ -2656,6 +2717,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         }
         releaseMediaPlayerAsync(oldPrimary, stopFirst = true)
         currentAudioSessionId = 0
+        randomMixExitCutMs = 0L
 
         _isPlaying.value = false
         releaseWakeLock()

@@ -581,7 +581,7 @@ class PlaybackNotificationManager(private val context: Context) {
             Notification.Builder(context)
         }
 
-        builder.setSmallIcon(android.R.drawable.ic_media_play)
+        builder.setSmallIcon(com.example.R.drawable.ic_stat_harmanx)
             .setContentTitle(track.title)
             .setContentText("${track.artist} • ${track.album}")
             .setContentIntent(pendingOpenApp)
@@ -634,7 +634,7 @@ class PlaybackNotificationManager(private val context: Context) {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
         }
-        return builder.setSmallIcon(android.R.drawable.ic_media_play)
+        return builder.setSmallIcon(com.example.R.drawable.ic_stat_harmanx)
             .setContentTitle("HARMANX Music Player")
             .setContentText("Background Audio Service Active")
             .setContentIntent(pendingOpenApp)

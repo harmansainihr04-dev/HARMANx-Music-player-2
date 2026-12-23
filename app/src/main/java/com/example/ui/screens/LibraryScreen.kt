@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,9 +109,19 @@ fun LibraryScreen(
     onAddNewTrack: (title: String, artist: String, album: String, isFlac: Boolean) -> Unit = { _, _, _, _ -> },
     onPlayNext: (Track) -> Unit = {},
     onAddToQueue: (Track) -> Unit = {},
+    onCreatePlaylist: (String, String, Int) -> Unit = { _, _, _ -> },
+    onDeletePlaylist: (Long) -> Unit = {},
+    onGetPlaylistTracks: (Long) -> kotlinx.coroutines.flow.Flow<List<Track>> = { kotlinx.coroutines.flow.emptyFlow() },
+    onPlayPlaylistTracks: (List<Track>, Int) -> Unit = { _, _ -> },
+    onRemoveTrackFromPlaylist: (Long, Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
+    var isPlaylistDetailOpen by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectedFilter == FilterMode.PLAYLISTS && !isPlaylistDetailOpen) {
+        onFilterChange(FilterMode.ALL)
+    }
 
     Box(
         modifier = modifier.fillMaxSize()
@@ -181,7 +192,6 @@ fun LibraryScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .testTag("library_search_input"),
-            placeholder = { Text("Search songs, artists, albums...", color = CyberTextMuted) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CyberTextSecondary) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
@@ -241,6 +251,21 @@ fun LibraryScreen(
                     modifier = Modifier.testTag("filter_favorites")
                 )
             }
+
+            item {
+                FilterChip(
+                    selected = selectedFilter == FilterMode.PLAYLISTS,
+                    onClick = { onFilterChange(FilterMode.PLAYLISTS) },
+                    label = { Text("Playlists (${playlists.size})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CyberElectricPurple,
+                        selectedLabelColor = Color.White,
+                        containerColor = CyberSurfaceDark,
+                        labelColor = CyberTextSecondary
+                    ),
+                    modifier = Modifier.testTag("filter_playlists")
+                )
+            }
         }
 
         // Scan Toast / Message if available
@@ -263,6 +288,28 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        if (selectedFilter == FilterMode.PLAYLISTS) {
+            PlaylistsContent(
+                playlists = playlists,
+                currentPlayingTrack = currentPlayingTrack,
+                isPlaying = isPlaying,
+                onCreatePlaylist = onCreatePlaylist,
+                onDeletePlaylist = onDeletePlaylist,
+                onGetPlaylistTracks = onGetPlaylistTracks,
+                onPlayPlaylistTracks = onPlayPlaylistTracks,
+                onTrackClick = onTrackClick,
+                onToggleFavorite = onToggleFavorite,
+                onRemoveTrackFromPlaylist = onRemoveTrackFromPlaylist,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                embedded = true,
+                searchQuery = searchQuery,
+                onDetailVisibilityChanged = { isPlaylistDetailOpen = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        } else {
         // Shuffle All & Queue Summary Row
         Row(
             modifier = Modifier
@@ -462,6 +509,7 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
         }
     }
 }

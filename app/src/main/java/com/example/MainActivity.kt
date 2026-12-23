@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -52,7 +52,6 @@ import com.example.ui.components.MiniPlayer
 import com.example.ui.screens.EqualizerScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.OnlineScreen
-import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AuraTheme
 import com.example.ui.theme.CyberDeepBackground
@@ -64,7 +63,7 @@ import com.example.ui.theme.CyberTextSecondary
 import com.example.ui.viewmodel.MusicViewModel
 
 enum class NavTab {
-    LIBRARY, ONLINE, PLAYLISTS, EQUALIZER, SETTINGS
+    LIBRARY, ONLINE, EQUALIZER, SETTINGS
 }
 
 class MainActivity : ComponentActivity() {
@@ -303,13 +302,13 @@ fun AuraMusicApp(
                     )
 
                     NavigationBarItem(
-                        selected = selectedTab == NavTab.PLAYLISTS && !isFullPlayerVisible,
+                        selected = selectedTab == NavTab.EQUALIZER && !isFullPlayerVisible,
                         onClick = {
-                            selectedTab = NavTab.PLAYLISTS
+                            selectedTab = NavTab.EQUALIZER
                             isFullPlayerVisible = false
                         },
-                        icon = { Icon(Icons.Default.PlaylistPlay, contentDescription = "Playlists") },
-                        label = { Text("Playlists", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold) },
+                        icon = { Icon(Icons.Default.Equalizer, contentDescription = "Equalizer") },
+                        label = { Text("Equalizer", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = CyberNeonCyan,
                             selectedTextColor = CyberNeonCyan,
@@ -317,7 +316,7 @@ fun AuraMusicApp(
                             unselectedIconColor = CyberTextMuted,
                             unselectedTextColor = CyberTextMuted
                         ),
-                        modifier = Modifier.testTag("nav_tab_playlists")
+                        modifier = Modifier.testTag("nav_tab_equalizer")
                     )
 
                     NavigationBarItem(
@@ -383,7 +382,12 @@ fun AuraMusicApp(
                     onAddToQueue = { track ->
                         viewModel.addToQueue(track)
                         Toast.makeText(context, "Added to queue: ${track.title}", Toast.LENGTH_SHORT).show()
-                    }
+                    },
+                    onCreatePlaylist = { name, desc, colorIdx -> viewModel.createPlaylist(name, desc, colorIdx) },
+                    onDeletePlaylist = { playlistId -> viewModel.deletePlaylist(playlistId) },
+                    onGetPlaylistTracks = { playlistId -> viewModel.getTracksForPlaylist(playlistId) },
+                    onPlayPlaylistTracks = { playlistTracks, startIndex -> viewModel.playTrackList(playlistTracks, startIndex) },
+                    onRemoveTrackFromPlaylist = { playlistId, trackId -> viewModel.removeTrackFromPlaylist(playlistId, trackId) }
                 )
 
                 NavTab.ONLINE -> OnlineScreen(
@@ -420,27 +424,15 @@ fun AuraMusicApp(
                             "All results are already in queue"
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-
-                NavTab.PLAYLISTS -> PlaylistsScreen(
-                    playlists = playlists,
-                    currentPlayingTrack = currentTrack,
-                    isPlaying = isPlaying,
-                    onCreatePlaylist = { name, desc, colorIdx -> viewModel.createPlaylist(name, desc, colorIdx) },
-                    onDeletePlaylist = { playlistId -> viewModel.deletePlaylist(playlistId) },
-                    onGetPlaylistTracks = { playlistId -> viewModel.getTracksForPlaylist(playlistId) },
-                    onPlayPlaylistTracks = { playlistTracks, startIndex -> viewModel.playTrackList(playlistTracks, startIndex) },
-                    onTrackClick = { track -> viewModel.playSingleTrack(track) },
-                    onToggleFavorite = { track -> viewModel.toggleFavorite(track) },
-                    onRemoveTrackFromPlaylist = { playlistId, trackId -> viewModel.removeTrackFromPlaylist(playlistId, trackId) },
-                    onPlayNext = { track ->
-                        viewModel.addToPlayNext(track)
-                        Toast.makeText(context, "${track.title} will play next", Toast.LENGTH_SHORT).show()
                     },
-                    onAddToQueue = { track ->
-                        viewModel.addToQueue(track)
-                        Toast.makeText(context, "Added to queue: ${track.title}", Toast.LENGTH_SHORT).show()
+                    playlists = playlists,
+                    onAddToPlaylist = { playlistId, playlistName, track ->
+                        viewModel.addOnlineTrackToPlaylist(playlistId, track)
+                        Toast.makeText(
+                            context,
+                            "Added \"${track.title}\" to $playlistName",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 )
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,11 +31,13 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.Playlist
 import com.example.data.model.Track
 import com.example.data.network.RadioCategory
 import com.example.data.network.isLiveRadio
@@ -108,12 +113,15 @@ fun OnlineScreen(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddAllToQueue: (List<Track>) -> Unit = {},
+    playlists: List<Playlist> = emptyList(),
+    onAddToPlaylist: (Long, String, Track) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableStateOf(OnlineModeTab.ITUNES_SONGS) }
     var searchInput by remember(selectedTab) {
-        mutableStateOf(if (selectedTab == OnlineModeTab.ITUNES_SONGS) activeQuery else "")
+        mutableStateOf("")
     }
+    var trackForPlaylistDialog by remember { mutableStateOf<Track?>(null) }
     val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
@@ -264,19 +272,6 @@ fun OnlineScreen(
         OutlinedTextField(
             value = searchInput,
             onValueChange = { searchInput = it },
-            placeholder = {
-                Text(
-                    text = if (selectedTab == OnlineModeTab.ITUNES_SONGS) {
-                        "Search Punjabi, Haryanvi, Hindi or English..."
-                    } else {
-                        "Search Punjabi, Haryanvi, FM station..."
-                    },
-                    color = CyberTextMuted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
             leadingIcon = {
                 Icon(Icons.Default.Search, contentDescription = "Search", tint = CyberNeonCyan)
             },
@@ -600,13 +595,99 @@ fun OnlineScreen(
                                 isPlaying = isCurrent && isPlaying,
                                 onClick = { onPlayTrackFromList(displayedItems, index) },
                                 onPlayNext = { onPlayNext(track) },
-                                onAddToQueue = { onAddToQueue(track) }
+                                onAddToQueue = { onAddToQueue(track) },
+                                onAddToPlaylistClick = { trackForPlaylistDialog = track }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    trackForPlaylistDialog?.let { selectedTrack ->
+        AlertDialog(
+            onDismissRequest = { trackForPlaylistDialog = null },
+            containerColor = CyberSurfaceVariant,
+            title = {
+                Text(
+                    text = "Add to Playlist",
+                    color = CyberTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "No playlists yet. Create a playlist in Library → Playlists first.",
+                        color = CyberTextSecondary
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            Surface(
+                                onClick = {
+                                    onAddToPlaylist(playlist.id, playlist.name, selectedTrack)
+                                    trackForPlaylistDialog = null
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = CyberSurfaceDark,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("online_pick_playlist_${playlist.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlaylistPlay,
+                                        contentDescription = null,
+                                        tint = CyberNeonCyan,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = playlist.name,
+                                            color = CyberTextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (playlist.description.isNotBlank()) {
+                                            Text(
+                                                text = playlist.description,
+                                                color = CyberTextMuted,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { trackForPlaylistDialog = null },
+                    modifier = Modifier.testTag("online_playlist_dialog_close")
+                ) {
+                    Text("Close", color = CyberNeonCyan)
+                }
+            }
+        )
     }
 }
 
@@ -617,7 +698,8 @@ private fun OnlineTrackItemCard(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit
+    onAddToQueue: () -> Unit,
+    onAddToPlaylistClick: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val isLive = track.isLiveRadio
@@ -759,6 +841,17 @@ private fun OnlineTrackItemCard(
                                 menuExpanded = false
                                 onAddToQueue()
                             }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to Playlist", color = CyberTextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Default.PlaylistAdd, contentDescription = null, tint = CyberNeonCyan)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onAddToPlaylistClick()
+                            },
+                            modifier = Modifier.testTag("online_add_to_playlist_${track.id}")
                         )
                     }
                 }

@@ -122,6 +122,15 @@ class MusicRepository(
         playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(playlistId, trackId))
     }
 
+    suspend fun addOnlineTrackToPlaylist(playlistId: Long, track: Track): Long {
+        val existing = trackDao.getTrackByPath(track.audioPath)
+        val resolvedTrackId = existing?.id ?: trackDao.insertTrack(
+            track.copy(id = 0L, isFavorite = false)
+        )
+        playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(playlistId, resolvedTrackId))
+        return resolvedTrackId
+    }
+
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
         playlistDao.removeTrackFromPlaylist(playlistId, trackId)
     }
