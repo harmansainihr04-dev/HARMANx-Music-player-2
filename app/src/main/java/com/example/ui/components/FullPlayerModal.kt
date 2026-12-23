@@ -491,7 +491,7 @@ fun FullPlayerModal(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Quick Random Mix Pill (25%-55% entry for local tracks)
+            // Quick Random Mix Pill (25%-45% entry, 75%-85% exit for local tracks)
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
@@ -501,7 +501,7 @@ fun FullPlayerModal(
                     .testTag("random_mix_fullplayer_badge")
             ) {
                 Text(
-                    text = if (isRandomMixEnabled) "🔀 Random Mix ON (25–55% → 70–85%)" else "🔀 Random Mix OFF",
+                    text = if (isRandomMixEnabled) "🔀 Random Mix ON (25–45% → 75–85%)" else "🔀 Random Mix OFF",
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = if (isRandomMixEnabled) CyberNeonCyan else CyberTextMuted,
                         fontWeight = FontWeight.Bold

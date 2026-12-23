@@ -58,6 +58,7 @@ class PlaybackNotificationManager(private val context: Context) {
         const val ACTION_CUSTOM_CYCLE_EQ_PRESET = "com.example.harmanx.CUSTOM_CYCLE_EQ_PRESET"
         const val ACTION_CUSTOM_TOGGLE_360 = "com.example.harmanx.CUSTOM_TOGGLE_360"
         const val ACTION_CUSTOM_BASS_BOOST = "com.example.harmanx.CUSTOM_BASS_BOOST"
+        const val ACTION_CUSTOM_TOGGLE_RANDOM_MIX = "com.example.harmanx.CUSTOM_TOGGLE_RANDOM_MIX"
     }
 
     private val artworkScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -327,6 +328,9 @@ class PlaybackNotificationManager(private val context: Context) {
                             val current = engine.surround360Enabled.value
                             engine.setSurround360Enabled(!current)
                         }
+                        ACTION_CUSTOM_TOGGLE_RANDOM_MIX -> {
+                            engine.toggleRandomMixMode()
+                        }
                     }
                 }
 
@@ -458,9 +462,8 @@ class PlaybackNotificationManager(private val context: Context) {
             val isSlowed = engine?.isSlowedReverbEnabled?.value == true
             val isEqOn = engine?.eqEnabled?.value == true
             val is360 = engine?.surround360Enabled?.value == true
+            val isRandomMix = engine?.isRandomMixEnabled?.value == true
             val currentSpeed = engine?.playbackSpeed?.value ?: 1.0f
-
-            val currentPresetName = engine?.selectedPreset?.value?.displayName ?: "Preset"
 
             val pbState = PlaybackState.Builder()
                 .setActions(
@@ -491,9 +494,9 @@ class PlaybackNotificationManager(private val context: Context) {
                 )
                 .addCustomAction(
                     PlaybackState.CustomAction.Builder(
-                        ACTION_CUSTOM_CYCLE_EQ_PRESET,
-                        "🎛️ Preset: $currentPresetName",
-                        R.drawable.ic_auto_eq_preset
+                        ACTION_CUSTOM_TOGGLE_RANDOM_MIX,
+                        if (isRandomMix) "🔀 Random Mix [ON]" else "Random Mix [OFF]",
+                        R.drawable.ic_auto_random_mix
                     ).build()
                 )
                 .addCustomAction(

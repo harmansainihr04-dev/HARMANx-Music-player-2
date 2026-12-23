@@ -259,7 +259,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Random Mix Card (Starts local tracks > 60s randomly between 25% and 55% until end)
+        // Random Mix Card (Starts local tracks > 60s randomly between 25% and 45%, mixes out at 75%-85%)
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -295,7 +295,7 @@ fun SettingsScreen(
                             )
                         )
                         Text(
-                            text = "Starts local songs at 25%–55% & mixes out at 70%–85%",
+                            text = "Starts local songs at 25%–45% & mixes out at 75%–85%",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = CyberTextSecondary,
                                 fontSize = 12.sp

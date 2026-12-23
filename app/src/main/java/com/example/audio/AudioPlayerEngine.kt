@@ -2176,7 +2176,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                 }
 
                 // Only arm hardware setNextMediaPlayer for local files starting at 0:00 when Random Mix is OFF;
-                // Random Mix uses software crossfade/completion handoff to preserve exact start & 70%-85% exit points
+                // Random Mix uses software crossfade/completion handoff to preserve exact start & 75%-85% exit points
                 if (_isGaplessEnabled.value && !isOnlinePair && seekMs == 0L && !_isRandomMixEnabled.value) {
                     try {
                         primaryPlayer?.setNextMediaPlayer(preparedMp)
@@ -2352,6 +2352,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             0L
         }
         invalidateAndPrepareNextPlayer()
+        notificationManager.updateNotification(_currentTrack.value, _isPlaying.value, _currentPositionMs.value)
     }
 
     private fun resolveRandomMixStartMs(track: Track, durationOverrideMs: Long = track.durationMs): Long {
@@ -2360,7 +2361,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         if (track.audioPath.startsWith("synth_demo_")) return 0L
         val dur = if (durationOverrideMs > 0L) durationOverrideMs else track.durationMs
         if (dur <= 60_000L) return 0L
-        val randomPercent = 25 + kotlin.random.Random.nextInt(31) // 25..55 inclusive
+        val randomPercent = 25 + kotlin.random.Random.nextInt(21) // 25..45 inclusive
         val targetMs = (dur * randomPercent) / 100L
         return targetMs.coerceIn(0L, (dur - 15_000L).coerceAtLeast(0L))
     }
@@ -2375,7 +2376,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         if (track.audioPath.startsWith("synth_demo_")) return 0L
         val dur = if (durationMs > 0L) durationMs else track.durationMs
         if (dur <= 60_000L) return 0L
-        val randomExitPercent = 70 + kotlin.random.Random.nextInt(16) // 70..85 inclusive
+        val randomExitPercent = 75 + kotlin.random.Random.nextInt(11) // 75..85 inclusive
         val rawExitMs = (dur * randomExitPercent) / 100L
         val minPlayMs = maxOf(autoCrossfadeMs() + 5_000L, 12_000L)
         val safeExitMs = rawExitMs.coerceIn(
