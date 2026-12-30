@@ -1,5 +1,6 @@
 package com.example.audio
 
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.MediaDescription
@@ -12,6 +13,7 @@ import android.util.Log
 import com.example.data.db.AuraDatabase
 import com.example.data.model.Playlist
 import com.example.data.model.Track
+import com.example.data.network.OnlineArtworkCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +35,8 @@ class HarmanxMediaBrowserService : MediaBrowserService() {
     companion object {
         private const val TAG = "HarmanxMediaService"
         const val MEDIA_ROOT_ID = "harmanx_media_root"
+        const val MEDIA_SUGGESTED_ID = "harmanx_media_suggested"
+        const val MEDIA_RECENT_ID = "harmanx_media_recent"
         const val CATEGORY_ALL_SONGS = "category_all_songs"
         const val CATEGORY_FLAC = "category_flac"
         const val CATEGORY_FAVORITES = "category_favorites"
@@ -129,9 +133,21 @@ class HarmanxMediaBrowserService : MediaBrowserService() {
         clientUid: Int,
         rootHints: Bundle?
     ): BrowserRoot {
-        Log.d(TAG, "onGetRoot called by client: $clientPackageName")
-        // Allow Android Auto and automotive media clients to connect
-        return BrowserRoot(MEDIA_ROOT_ID, null)
+        Log.d(TAG, "onGetRoot called by client: $clientPackageName, hints=$rootHints")
+        val extras = Bundle().apply {
+            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
+            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
+        }
+        return when {
+            rootHints?.getBoolean(BrowserRoot.EXTRA_RECENT) == true -> {
+                BrowserRoot(MEDIA_RECENT_ID, extras)
+            }
+            rootHints?.getBoolean(BrowserRoot.EXTRA_SUGGESTED) == true -> {
+                BrowserRoot(MEDIA_SUGGESTED_ID, extras)
+            }
+            else -> BrowserRoot(MEDIA_ROOT_ID, extras)
+        }
     }
 
     override fun onLoadChildren(
@@ -144,6 +160,53 @@ class HarmanxMediaBrowserService : MediaBrowserService() {
         serviceScope.launch {
             try {
                 when (parentId) {
+                    MEDIA_SUGGESTED_ID -> {
+                        val playlists = database.playlistDao().getAllPlaylists().first()
+                        val playlistItems = playlists.take(10).map { playlist ->
+                            val firstTrack = database.playlistDao().getTracksForPlaylist(playlist.id).first().firstOrNull()
+                            val iconUri = firstTrack?.let { t ->
+                                val remoteArt = OnlineArtworkCache.get(t.audioPath)
+                                when {
+                                    !remoteArt.isNullOrBlank() -> Uri.parse(remoteArt)
+                                    t.albumId > 0L -> ContentUris.withAppendedId(
+                                        Uri.parse("content://media/external/audio/albumart"),
+                                        t.albumId
+                                    )
+                                    else -> null
+                                }
+                            }
+                            val descriptionBuilder = MediaDescription.Builder()
+                                .setMediaId("$PREFIX_PLAYLIST${playlist.id}")
+                                .setTitle(playlist.name)
+                                .setSubtitle(playlist.description.ifBlank { "Playlist" })
+                            if (iconUri != null) {
+                                descriptionBuilder.setIconUri(iconUri)
+                            }
+                            MediaBrowser.MediaItem(
+                                descriptionBuilder.build(),
+                                MediaBrowser.MediaItem.FLAG_PLAYABLE
+                            )
+                        }
+                        result.sendResult(playlistItems)
+                    }
+
+                    MEDIA_RECENT_ID -> {
+                        val recent = LinkedHashMap<String, Track>()
+                        audioPlayerEngine.currentTrack.value
+                            ?.takeIf { !it.audioPath.startsWith("synth_demo_") }
+                            ?.let { recent.putIfAbsent(it.audioPath, it) }
+                        audioPlayerEngine.playlistQueue.value
+                            .filterNot { it.audioPath.startsWith("synth_demo_") }
+                            .forEach { if (recent.size < 6) recent.putIfAbsent(it.audioPath, it) }
+                        if (recent.size < 6) {
+                            database.trackDao().getAllTracks().first()
+                                .filterNot { it.audioPath.startsWith("synth_demo_") }
+                                .sortedByDescending { it.dateAddedMs }
+                                .forEach { if (recent.size < 6) recent.putIfAbsent(it.audioPath, it) }
+                        }
+                        result.sendResult(recent.values.map { it.toMediaItem() })
+                    }
+
                     MEDIA_ROOT_ID -> {
                         val rootCategories = listOf(
                             createBrowsableMediaItem(
@@ -210,7 +273,7 @@ class HarmanxMediaBrowserService : MediaBrowserService() {
                         val items = listOf(
                             createPlayableFxItem("${PREFIX_FX}preset_flat", "Flat / Studio Neutral", "Balanced studio master profile"),
                             createPlayableFxItem("${PREFIX_FX}preset_bass", "Bass Booster", "Enhanced sub-bass frequencies"),
-                            createPlayableFxItem("${PREFIX_FX}preset_extreme_bass", "Extreme Bass", "Maximum low-end power"),
+                            createPlayableFxItem("${PREFIX_FX}preset_extreme_bass", "Heavy Bass⚠️", "Maximum low-end power"),
                             createPlayableFxItem("${PREFIX_FX}preset_rock", "Rock Punch", "Punchy drums & clear guitar riffs"),
                             createPlayableFxItem("${PREFIX_FX}preset_pop", "Pop Clarity", "Vibrant crisp vocals & upbeat rhythm"),
                             createPlayableFxItem("${PREFIX_FX}preset_vocal", "Vocal / Podcast", "Enhanced speech clarity"),
@@ -342,14 +405,25 @@ class HarmanxMediaBrowserService : MediaBrowserService() {
     }
 
     private fun Track.toMediaItem(): MediaBrowser.MediaItem {
-        val description = MediaDescription.Builder()
+        val remoteArt = OnlineArtworkCache.get(this.audioPath)
+        val iconUri = when {
+            !remoteArt.isNullOrBlank() -> Uri.parse(remoteArt)
+            this.albumId > 0L -> ContentUris.withAppendedId(
+                Uri.parse("content://media/external/audio/albumart"),
+                this.albumId
+            )
+            else -> null
+        }
+        val descriptionBuilder = MediaDescription.Builder()
             .setMediaId(this.id.toString())
             .setTitle(this.title)
             .setSubtitle(this.artist)
             .setDescription(this.album)
             .setMediaUri(Uri.parse(this.audioPath))
-            .build()
-        return MediaBrowser.MediaItem(description, MediaBrowser.MediaItem.FLAG_PLAYABLE)
+        if (iconUri != null) {
+            descriptionBuilder.setIconUri(iconUri)
+        }
+        return MediaBrowser.MediaItem(descriptionBuilder.build(), MediaBrowser.MediaItem.FLAG_PLAYABLE)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

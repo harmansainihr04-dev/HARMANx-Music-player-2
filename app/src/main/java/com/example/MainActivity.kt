@@ -183,6 +183,8 @@ fun AuraMusicApp(
     val isGaplessEnabled by viewModel.isGaplessEnabled.collectAsStateWithLifecycle()
     val crossfadeDurationSec by viewModel.crossfadeDurationSec.collectAsStateWithLifecycle()
     val isRandomMixEnabled by viewModel.isRandomMixEnabled.collectAsStateWithLifecycle()
+    val randomMixStartMinPct by viewModel.randomMixStartMinPct.collectAsStateWithLifecycle()
+    val randomMixExitMaxPct by viewModel.randomMixExitMaxPct.collectAsStateWithLifecycle()
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
 
@@ -469,9 +471,13 @@ fun AuraMusicApp(
                     isGaplessEnabled = isGaplessEnabled,
                     crossfadeDurationSec = crossfadeDurationSec,
                     isRandomMixEnabled = isRandomMixEnabled,
+                    randomMixMinPct = randomMixStartMinPct,
+                    randomMixMaxPct = randomMixExitMaxPct,
                     onToggleGapless = { viewModel.toggleGaplessMode() },
                     onCrossfadeDurationChange = { viewModel.setCrossfadeDuration(it) },
                     onToggleRandomMix = { viewModel.toggleRandomMixMode() },
+                    onRandomMixRangeChange = { minPct, maxPct -> viewModel.setRandomMixRange(minPct, maxPct) },
+                    onResetRandomMixRanges = { viewModel.resetRandomMixRanges() },
                     sleepTimerRemainingSec = sleepTimerRemainingSec,
                     onSetSleepTimer = { viewModel.setSleepTimer(it) },
                     cacheSizeBytes = cacheSizeBytes,
@@ -495,6 +501,8 @@ fun AuraMusicApp(
                 repeatMode = repeatMode,
                 isGaplessEnabled = isGaplessEnabled,
                 isRandomMixEnabled = isRandomMixEnabled,
+                randomMixMinPct = randomMixStartMinPct,
+                randomMixMaxPct = randomMixExitMaxPct,
                 bassBoostLevel = bassBoostLevel,
                 isSlowedReverbEnabled = isSlowedReverbEnabled,
                 playlistQueue = playlistQueue,

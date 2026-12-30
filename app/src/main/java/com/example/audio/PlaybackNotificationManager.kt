@@ -285,6 +285,12 @@ class PlaybackNotificationManager(private val context: Context) {
                         return
                     }
 
+                    if (mediaId.startsWith("playlist_")) {
+                        val playlistId = mediaId.removePrefix("playlist_").toLongOrNull()
+                        if (playlistId != null) engine.playPlaylistById(playlistId)
+                        return
+                    }
+
                     val trackId = mediaId.toLongOrNull()
                     if (trackId != null) {
                         engine.playTrackById(trackId)

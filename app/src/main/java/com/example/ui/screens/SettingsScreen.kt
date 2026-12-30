@@ -46,12 +46,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,9 +95,13 @@ fun SettingsScreen(
     isGaplessEnabled: Boolean,
     crossfadeDurationSec: Int = 5,
     isRandomMixEnabled: Boolean = false,
+    randomMixMinPct: Int = 25,
+    randomMixMaxPct: Int = 85,
     onToggleGapless: () -> Unit,
     onCrossfadeDurationChange: (Int) -> Unit = {},
     onToggleRandomMix: () -> Unit = {},
+    onRandomMixRangeChange: (Int, Int) -> Unit = { _, _ -> },
+    onResetRandomMixRanges: () -> Unit = {},
     sleepTimerRemainingSec: Int? = null,
     onSetSleepTimer: (Int) -> Unit = {},
     cacheSizeBytes: Long = 0L,
@@ -259,60 +266,180 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Random Mix Card (Starts local tracks > 60s randomly between 25% and 45%, mixes out at 75%-85%)
+        // Random Mix Card (Single 0%–100% range slider for local tracks > 60s)
+        var mixRangeSlider by remember(randomMixMinPct, randomMixMaxPct) {
+            mutableStateOf(randomMixMinPct.toFloat()..randomMixMaxPct.toFloat())
+        }
+        val liveMin = mixRangeSlider.start.roundToInt()
+        val liveMax = mixRangeSlider.endInclusive.roundToInt()
+        val isCustomRange = liveMin != 25 || liveMax != 85
+
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = CyberSurfaceDark)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(16.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Shuffle,
-                        contentDescription = null,
-                        tint = if (isRandomMixEnabled) CyberNeonCyan else CyberElectricPurple,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Random Mix",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = CyberTextPrimary
-                            )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = null,
+                            tint = if (isRandomMixEnabled) CyberNeonCyan else CyberElectricPurple,
+                            modifier = Modifier.size(26.dp)
                         )
-                        Text(
-                            text = "Starts local songs at 25%–45% & mixes out at 75%–85%",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = CyberTextSecondary,
-                                fontSize = 12.sp
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Random Mix",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = CyberTextPrimary
+                                )
                             )
-                        )
+                            Text(
+                                text = "Mix range: $liveMin% – $liveMax% (local songs > 60s)",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = CyberTextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            )
+                        }
                     }
+
+                    Switch(
+                        checked = isRandomMixEnabled,
+                        onCheckedChange = { onToggleRandomMix() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = CyberNeonCyan,
+                            checkedTrackColor = CyberSurfaceVariant
+                        ),
+                        modifier = Modifier.testTag("random_mix_setting_switch")
+                    )
                 }
 
-                Switch(
-                    checked = isRandomMixEnabled,
-                    onCheckedChange = { onToggleRandomMix() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = CyberNeonCyan,
-                        checkedTrackColor = CyberSurfaceVariant
-                    ),
-                    modifier = Modifier.testTag("random_mix_setting_switch")
-                )
+                AnimatedVisibility(visible = isRandomMixEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Mix Window (0% – 100%)",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    color = CyberTextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(CyberNeonCyan.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "$liveMin% – $liveMax%",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = CyberNeonCyan,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+
+                        RangeSlider(
+                            value = mixRangeSlider,
+                            onValueChange = { updated ->
+                                val minV = updated.start.roundToInt().coerceIn(0, 95)
+                                val maxV = updated.endInclusive.roundToInt().coerceIn((minV + 5).coerceAtMost(100), 100)
+                                mixRangeSlider = minV.toFloat()..maxV.toFloat()
+                            },
+                            onValueChangeFinished = {
+                                onRandomMixRangeChange(
+                                    mixRangeSlider.start.roundToInt(),
+                                    mixRangeSlider.endInclusive.roundToInt()
+                                )
+                            },
+                            valueRange = 0f..100f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = CyberNeonCyan,
+                                activeTrackColor = CyberNeonCyan,
+                                inactiveTrackColor = CyberSurfaceVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("random_mix_range_slider")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "0%",
+                                style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted)
+                            )
+                            Text(
+                                text = "50%",
+                                style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted)
+                            )
+                            Text(
+                                text = "100%",
+                                style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Saved automatically • Drag thumbs to adjust",
+                                style = MaterialTheme.typography.labelSmall.copy(color = CyberTextMuted),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isCustomRange) {
+                                TextButton(
+                                    onClick = {
+                                        mixRangeSlider = 25f..85f
+                                        onResetRandomMixRanges()
+                                    },
+                                    modifier = Modifier.testTag("random_mix_reset_ranges_btn")
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        color = CyberNeonCyan,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -92,13 +92,13 @@ enum class SpatialMode(
 
 enum class EqPreset(val displayName: String, val gains: FloatArray, val bassBoost: Float) {
     FLAT("Flat", floatArrayOf(0f, 0f, 0f, 0f, 0f), 0f),
-    BASS_BOOSTER("Bass Booster", floatArrayOf(6f, 8f, 4f, 1f, 0f), 0.70f),
-    CUSTOM_BASS("Custom Bass", floatArrayOf(8f, 2f, 3f, 0f, 3f), 0.60f),
-    ROCK("Rock", floatArrayOf(5f, 3f, -1f, 3f, 5f), 0.5f),
-    ELECTRONIC("Electronic", floatArrayOf(6f, 5f, 0f, 2f, 4f), 0.7f),
-    JAZZ("Jazz", floatArrayOf(3f, 2f, 1f, 2f, 3f), 0.3f),
-    POP("Pop", floatArrayOf(-1f, 2f, 5f, 3f, -1f), 0.4f),
-    VOCAL("Vocal", floatArrayOf(-2f, 0f, 6f, 4f, 0f), 0.2f),
+    BASS_BOOSTER("Bass Booster", floatArrayOf(10f, 6f, -2f, 2f, 4f), 0.85f),
+    CUSTOM_BASS("Heavy Bass⚠️", floatArrayOf(12f, 2f, -6f, -2f, 0f), 1.0f),
+    ROCK("Rock", floatArrayOf(4f, 1f, -1f, 4f, 3f), 0.35f),
+    ELECTRONIC("Electronic", floatArrayOf(7f, 1f, -2f, 3f, 5f), 0.70f),
+    JAZZ("Jazz", floatArrayOf(1f, 2f, 0f, 1f, 2f), 0.20f),
+    POP("Pop", floatArrayOf(3f, 0f, 1f, 4f, 3f), 0.35f),
+    VOCAL("Vocal", floatArrayOf(-4f, -2f, 2f, 5f, 1f), 0f),
     CUSTOM("Custom", floatArrayOf(0f, 0f, 0f, 0f, 0f), 0.5f)
 }
 
@@ -219,6 +219,18 @@ class AudioPlayerEngine private constructor(private val context: Context) {
 
     private val _isRandomMixEnabled = MutableStateFlow(false)
     val isRandomMixEnabled: StateFlow<Boolean> = _isRandomMixEnabled.asStateFlow()
+
+    private val _randomMixStartMinPct = MutableStateFlow(DEFAULT_RANDOM_MIX_START_MIN)
+    val randomMixStartMinPct: StateFlow<Int> = _randomMixStartMinPct.asStateFlow()
+
+    private val _randomMixStartMaxPct = MutableStateFlow(DEFAULT_RANDOM_MIX_START_MAX)
+    val randomMixStartMaxPct: StateFlow<Int> = _randomMixStartMaxPct.asStateFlow()
+
+    private val _randomMixExitMinPct = MutableStateFlow(DEFAULT_RANDOM_MIX_EXIT_MIN)
+    val randomMixExitMinPct: StateFlow<Int> = _randomMixExitMinPct.asStateFlow()
+
+    private val _randomMixExitMaxPct = MutableStateFlow(DEFAULT_RANDOM_MIX_EXIT_MAX)
+    val randomMixExitMaxPct: StateFlow<Int> = _randomMixExitMaxPct.asStateFlow()
 
     private val _isBuffering = MutableStateFlow(false)
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
@@ -408,6 +420,12 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         _crossfadeDurationSec.value = savedCrossfadeSec
         val savedRandomMix = prefs.getBoolean("random_mix_enabled", false)
         _isRandomMixEnabled.value = savedRandomMix
+        val savedStartMin = prefs.getInt("random_mix_start_min", DEFAULT_RANDOM_MIX_START_MIN).coerceIn(0, 95)
+        val savedExitMax = prefs.getInt("random_mix_exit_max", DEFAULT_RANDOM_MIX_EXIT_MAX).coerceIn((savedStartMin + 5).coerceAtMost(100), 100)
+        _randomMixStartMinPct.value = savedStartMin
+        _randomMixStartMaxPct.value = (savedStartMin + 20).coerceAtMost((savedExitMax - 15).coerceAtLeast(savedStartMin))
+        _randomMixExitMaxPct.value = savedExitMax
+        _randomMixExitMinPct.value = (savedExitMax - 10).coerceAtLeast(savedStartMin).coerceAtMost(savedExitMax)
         if (savedRandomMix) {
             _isShuffle.value = true
         }
@@ -1557,6 +1575,21 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         }
     }
 
+    fun playPlaylistById(playlistId: Long) {
+        engineScope.launch {
+            val db = AuraDatabase.getInstance(context)
+            val tracks = db.playlistDao().getTracksForPlaylist(playlistId).first()
+            if (tracks.isNotEmpty()) {
+                val startIndex = if (_isShuffle.value || _isRandomMixEnabled.value) {
+                    kotlin.random.Random.nextInt(tracks.size)
+                } else {
+                    0
+                }
+                setQueue(tracks, startIndex)
+            }
+        }
+    }
+
     fun playFromSearch(query: String) {
         val lowerQuery = query.lowercase().trim()
         if (lowerQuery == "song" || lowerQuery == "music" || lowerQuery == "play song" || lowerQuery == "play music" || lowerQuery == "some music") {
@@ -2355,13 +2388,52 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         notificationManager.updateNotification(_currentTrack.value, _isPlaying.value, _currentPositionMs.value)
     }
 
+    fun setRandomMixRange(minPct: Int, maxPct: Int) {
+        val safeMin = minPct.coerceIn(0, 95)
+        val safeMax = maxPct.coerceIn((safeMin + 5).coerceAtMost(100), 100)
+        val computedStartMax = (safeMin + 20).coerceAtMost((safeMax - 15).coerceAtLeast(safeMin))
+        val computedExitMin = (safeMax - 10).coerceAtLeast(safeMin).coerceAtMost(safeMax)
+
+        _randomMixStartMinPct.value = safeMin
+        _randomMixStartMaxPct.value = computedStartMax
+        _randomMixExitMinPct.value = computedExitMin
+        _randomMixExitMaxPct.value = safeMax
+
+        prefs.edit()
+            .putInt("random_mix_start_min", safeMin)
+            .putInt("random_mix_start_max", computedStartMax)
+            .putInt("random_mix_exit_min", computedExitMin)
+            .putInt("random_mix_exit_max", safeMax)
+            .apply()
+
+        refreshActiveRandomMixTargets()
+    }
+
+    fun resetRandomMixRanges() {
+        setRandomMixRange(DEFAULT_RANDOM_MIX_START_MIN, DEFAULT_RANDOM_MIX_EXIT_MAX)
+    }
+
+    private fun refreshActiveRandomMixTargets() {
+        val activeTrack = _currentTrack.value
+        randomMixExitCutMs = if (_isRandomMixEnabled.value && activeTrack != null && primaryPlayer != null) {
+            resolveRandomMixExitCutMs(activeTrack, _durationMs.value, _currentPositionMs.value)
+        } else {
+            0L
+        }
+        invalidateAndPrepareNextPlayer()
+    }
+
     private fun resolveRandomMixStartMs(track: Track, durationOverrideMs: Long = track.durationMs): Long {
         if (!_isRandomMixEnabled.value) return 0L
         if (track.isOnlineStream || track.isLiveRadio) return 0L
         if (track.audioPath.startsWith("synth_demo_")) return 0L
         val dur = if (durationOverrideMs > 0L) durationOverrideMs else track.durationMs
         if (dur <= 60_000L) return 0L
-        val randomPercent = 25 + kotlin.random.Random.nextInt(21) // 25..45 inclusive
+        val startMin = _randomMixStartMinPct.value.coerceIn(0, 95)
+        val exitMax = _randomMixExitMaxPct.value.coerceIn((startMin + 5).coerceAtMost(100), 100)
+        val startMax = (startMin + 20).coerceAtMost((exitMax - 15).coerceAtLeast(startMin))
+        val span = startMax - startMin
+        val randomPercent = startMin + if (span > 0) kotlin.random.Random.nextInt(span + 1) else 0
         val targetMs = (dur * randomPercent) / 100L
         return targetMs.coerceIn(0L, (dur - 15_000L).coerceAtLeast(0L))
     }
@@ -2376,7 +2448,12 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         if (track.audioPath.startsWith("synth_demo_")) return 0L
         val dur = if (durationMs > 0L) durationMs else track.durationMs
         if (dur <= 60_000L) return 0L
-        val randomExitPercent = 75 + kotlin.random.Random.nextInt(11) // 75..85 inclusive
+        val exitMax = _randomMixExitMaxPct.value.coerceIn(5, 100)
+        if (exitMax >= 99) return 0L // Play until natural end
+        val startMin = _randomMixStartMinPct.value.coerceIn(0, 95)
+        val exitMin = (exitMax - 10).coerceAtLeast(startMin).coerceAtMost(exitMax)
+        val span = exitMax - exitMin
+        val randomExitPercent = exitMin + if (span > 0) kotlin.random.Random.nextInt(span + 1) else 0
         val rawExitMs = (dur * randomExitPercent) / 100L
         val minPlayMs = maxOf(autoCrossfadeMs() + 5_000L, 12_000L)
         val safeExitMs = rawExitMs.coerceIn(
@@ -2923,6 +3000,10 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         private const val MAX_CROSSFADE_SEC = 12
         private const val AUTO_CROSSFADE_MS = 5000L
         private const val MANUAL_SKIP_CROSSFADE_MS = 4000L
+        const val DEFAULT_RANDOM_MIX_START_MIN = 25
+        const val DEFAULT_RANDOM_MIX_START_MAX = 45
+        const val DEFAULT_RANDOM_MIX_EXIT_MIN = 75
+        const val DEFAULT_RANDOM_MIX_EXIT_MAX = 85
 
         @Volatile
         private var INSTANCE: AudioPlayerEngine? = null
