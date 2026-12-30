@@ -93,7 +93,7 @@ enum class SpatialMode(
 enum class EqPreset(val displayName: String, val gains: FloatArray, val bassBoost: Float) {
     FLAT("Flat", floatArrayOf(0f, 0f, 0f, 0f, 0f), 0f),
     BASS_BOOSTER("Bass Booster", floatArrayOf(10f, 6f, -2f, 2f, 4f), 0.85f),
-    CUSTOM_BASS("Heavy Bass⚠️", floatArrayOf(12f, 2f, -6f, -2f, 0f), 1.0f),
+    CUSTOM_BASS("Heavy Bass⚠️", floatArrayOf(12f, -12f, -12f, -12f, -12f), 1.0f),
     ROCK("Rock", floatArrayOf(4f, 1f, -1f, 4f, 3f), 0.35f),
     ELECTRONIC("Electronic", floatArrayOf(7f, 1f, -2f, 3f, 5f), 0.70f),
     JAZZ("Jazz", floatArrayOf(1f, 2f, 0f, 1f, 2f), 0.20f),
@@ -120,6 +120,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     private var nextPlayerGeneration: Long = 0L
     private var currentAudioSessionId: Int = 0
     private var plannedNextIndex: Int? = null
+    private var originalQueueOrder: List<Track> = emptyList()
     @Volatile private var isCrossfading: Boolean = false
     @Volatile private var preloadTriggeredForCurrentTrack: Boolean = false
     @Volatile private var randomMixExitCutMs: Long = 0L
@@ -700,10 +701,60 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     }
 
     fun setQueue(tracks: List<Track>, startIndex: Int = 0) {
+        originalQueueOrder = tracks
         _playlistQueue.value = tracks
         if (tracks.isNotEmpty() && startIndex in tracks.indices) {
             currentQueueIndex = startIndex
-            playTrack(tracks[startIndex])
+            plannedNextIndex = null
+            if (_isShuffle.value || _isRandomMixEnabled.value) {
+                shuffleQueueAroundTrack(tracks, startIndex)
+            }
+            val queueNow = _playlistQueue.value
+            val activeIdx = currentQueueIndex.coerceIn(0, queueNow.lastIndex)
+            playTrack(queueNow[activeIdx])
+        }
+    }
+
+    private fun shuffleQueueAroundTrack(sourceQueue: List<Track>, anchorIndex: Int) {
+        if (sourceQueue.size <= 1 || anchorIndex !in sourceQueue.indices) {
+            _playlistQueue.value = sourceQueue
+            currentQueueIndex = anchorIndex.coerceIn(0, (sourceQueue.size - 1).coerceAtLeast(0))
+            plannedNextIndex = null
+            return
+        }
+        val current = sourceQueue[anchorIndex]
+        val prevTrack = if (anchorIndex > 0) sourceQueue[anchorIndex - 1] else null
+        val remaining = sourceQueue.indices
+            .filter { it != anchorIndex && (prevTrack == null || it != anchorIndex - 1) }
+            .map { sourceQueue[it] }
+            .shuffled()
+        val arranged = buildList {
+            if (prevTrack != null) add(prevTrack)
+            add(current)
+            addAll(remaining)
+        }
+        _playlistQueue.value = arranged
+        currentQueueIndex = if (prevTrack != null) 1 else 0
+        plannedNextIndex = null
+    }
+
+    private fun restoreOriginalQueueOrder() {
+        val current = _currentTrack.value
+        val currentQueue = _playlistQueue.value
+        if (originalQueueOrder.isEmpty()) return
+        // Only restore if the base track set still matches closely
+        val currentIds = currentQueue.mapTo(HashSet()) { it.id }
+        val restored = originalQueueOrder.filter { it.id in currentIds }.toMutableList()
+        currentQueue.forEach { t ->
+            if (restored.none { it.id == t.id }) restored.add(t)
+        }
+        if (restored.isNotEmpty()) {
+            _playlistQueue.value = restored
+            if (current != null) {
+                val newIdx = restored.indexOfFirst { it.id == current.id }
+                if (newIdx != -1) currentQueueIndex = newIdx
+            }
+            plannedNextIndex = null
         }
     }
 
@@ -793,15 +844,19 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             val newIdx = queue.indexOfFirst { it.id == current.id }
             if (newIdx != -1) currentQueueIndex = newIdx
         }
+        plannedNextIndex = null
         invalidateAndPrepareNextPlayer()
     }
 
     fun removeFromQueue(index: Int) {
         val queue = _playlistQueue.value.toMutableList()
         if (index !in queue.indices) return
-        val isRemovingCurrent = (index == currentQueueIndex) || (queue[index].id == _currentTrack.value?.id)
+        val removed = queue[index]
+        val isRemovingCurrent = (index == currentQueueIndex) || (removed.id == _currentTrack.value?.id)
         queue.removeAt(index)
         _playlistQueue.value = queue
+        originalQueueOrder = originalQueueOrder.filterNot { it.id == removed.id }
+        plannedNextIndex = null
         if (isRemovingCurrent) {
             if (queue.isNotEmpty()) {
                 val nextIndex = index.coerceAtMost(queue.size - 1)
@@ -825,6 +880,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val queue = _playlistQueue.value
         if (index in queue.indices) {
             currentQueueIndex = index
+            plannedNextIndex = null
             playTrack(queue[index])
         }
     }
@@ -833,11 +889,14 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         val current = _currentTrack.value
         if (current != null) {
             _playlistQueue.value = listOf(current)
+            originalQueueOrder = listOf(current)
             currentQueueIndex = 0
         } else {
             _playlistQueue.value = emptyList()
+            originalQueueOrder = emptyList()
             currentQueueIndex = -1
         }
+        plannedNextIndex = null
         invalidateAndPrepareNextPlayer()
     }
 
@@ -1153,12 +1212,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         randomMixExitCutMs = resolveRandomMixExitCutMs(track, knownDur, resolvedStartMs)
 
         if (shouldSmoothCrossfade && prevSessionId != 0 && newSessionId == prevSessionId) {
-            try {
-                presetReverbFx?.let { reverb ->
-                    player.attachAuxEffect(reverb.id)
-                    player.setAuxEffectSendLevel(if (_selectedReverb.value != ReverbEffect.OFF) 1.0f else 0.0f)
-                }
-            } catch (_: Exception) {}
+            reapplyAudioFxState(player)
         } else {
             currentAudioSessionId = newSessionId
             setupAudioFx(currentAudioSessionId)
@@ -1741,24 +1795,10 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             return if (currentQueueIndex in queue.indices) currentQueueIndex else 0
         }
 
-        if (_isShuffle.value || _isRandomMixEnabled.value) {
-            val existing = plannedNextIndex
-            if (existing != null && existing in queue.indices && (queue.size == 1 || existing != currentQueueIndex)) {
-                return existing
-            }
-            val candidates = if (queue.size > 1) {
-                queue.indices.filter { it != currentQueueIndex }
-            } else {
-                queue.indices.toList()
-            }
-            val chosen = candidates.random()
-            plannedNextIndex = chosen
-            return chosen
-        }
-
+        // Queue is always maintained in the real play order (including when Shuffle / Random Mix is ON)
         if (currentQueueIndex < queue.size - 1) {
             return currentQueueIndex + 1
-        } else if (_repeatMode.value == RepeatMode.ALL) {
+        } else if (_repeatMode.value == RepeatMode.ALL || _isShuffle.value || _isRandomMixEnabled.value) {
             return 0
         }
 
@@ -1819,20 +1859,14 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             return
         }
 
-        releaseMediaPlayerAsync(oldPrimary)
+        releaseMediaPlayerAsync(oldPrimary, reapplyFxAfterRelease = true)
 
         val newSessionId = try { armedNext.audioSessionId } catch (_: Exception) { currentAudioSessionId }
         if (newSessionId != 0 && newSessionId != currentAudioSessionId) {
             currentAudioSessionId = newSessionId
             setupAudioFx(currentAudioSessionId)
         } else {
-            // Re-sync reverb aux send on newly promoted player without tearing down AudioFX
-            try {
-                presetReverbFx?.let { reverb ->
-                    armedNext.attachAuxEffect(reverb.id)
-                    armedNext.setAuxEffectSendLevel(if (_selectedReverb.value != ReverbEffect.OFF) 1.0f else 0.0f)
-                }
-            } catch (_: Exception) {}
+            reapplyAudioFxState(armedNext)
         }
 
         if (_playbackSpeed.value != 1.0f || _isSlowedReverbEnabled.value) {
@@ -1866,7 +1900,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         if (_currentTrack.value?.isOnlineStream != true) {
             try { oldPrimary?.setNextMediaPlayer(null) } catch (_: Exception) {}
         }
-        releaseMediaPlayerAsync(oldPrimary, stopFirst = true)
+        releaseMediaPlayerAsync(oldPrimary, stopFirst = true, reapplyFxAfterRelease = true)
         nextPlayer = null
         nextPlayerTrack = null
         nextPlayerQueueIndex = -1
@@ -1902,12 +1936,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             currentAudioSessionId = newSessionId
             setupAudioFx(currentAudioSessionId)
         } else {
-            try {
-                presetReverbFx?.let { reverb ->
-                    armedNext.attachAuxEffect(reverb.id)
-                    armedNext.setAuxEffectSendLevel(if (_selectedReverb.value != ReverbEffect.OFF) 1.0f else 0.0f)
-                }
-            } catch (_: Exception) {}
+            reapplyAudioFxState(armedNext)
         }
 
         if (_playbackSpeed.value != 1.0f || _isSlowedReverbEnabled.value) {
@@ -1927,7 +1956,11 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         prepareNextPlayerForGapless()
     }
 
-    private fun releaseMediaPlayerAsync(mp: MediaPlayer?, stopFirst: Boolean = false) {
+    private fun releaseMediaPlayerAsync(
+        mp: MediaPlayer?,
+        stopFirst: Boolean = false,
+        reapplyFxAfterRelease: Boolean = false
+    ) {
         if (mp == null) return
         try {
             mp.setOnPreparedListener(null)
@@ -1939,6 +1972,15 @@ class AudioPlayerEngine private constructor(private val context: Context) {
                 try { mp.stop() } catch (_: Exception) {}
             }
             try { mp.release() } catch (_: Exception) {}
+            if (reapplyFxAfterRelease && primaryPlayer != null && currentAudioSessionId != 0) {
+                delay(120L)
+                withContext(Dispatchers.Main) {
+                    val active = primaryPlayer
+                    if (active != null && currentAudioSessionId != 0) {
+                        reapplyAudioFxState(active)
+                    }
+                }
+            }
         }
     }
 
@@ -2016,7 +2058,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     private fun releaseFadingOutSources() {
         val outMp = fadingOutPlayer
         fadingOutPlayer = null
-        releaseMediaPlayerAsync(outMp, stopFirst = true)
+        releaseMediaPlayerAsync(outMp, stopFirst = true, reapplyFxAfterRelease = true)
 
         fadingOutSynthFlag?.set(false)
         fadingOutSynthFlag = null
@@ -2083,12 +2125,7 @@ class AudioPlayerEngine private constructor(private val context: Context) {
             currentAudioSessionId = newSessionId
             setupAudioFx(currentAudioSessionId)
         } else {
-            try {
-                presetReverbFx?.let { reverb ->
-                    incoming.attachAuxEffect(reverb.id)
-                    incoming.setAuxEffectSendLevel(if (_selectedReverb.value != ReverbEffect.OFF) 1.0f else 0.0f)
-                }
-            } catch (_: Exception) {}
+            reapplyAudioFxState(incoming)
         }
 
         val newDur = try {
@@ -2335,7 +2372,22 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     }
 
     fun toggleShuffle() {
-        _isShuffle.value = !_isShuffle.value
+        val newShuffle = !_isShuffle.value
+        _isShuffle.value = newShuffle
+        val queue = _playlistQueue.value
+        if (queue.size > 1) {
+            val currIdx = if (currentQueueIndex in queue.indices && queue[currentQueueIndex].id == _currentTrack.value?.id) {
+                currentQueueIndex
+            } else {
+                queue.indexOfFirst { it.id == _currentTrack.value?.id }.coerceAtLeast(0)
+            }
+            if (newShuffle) {
+                if (originalQueueOrder.isEmpty()) originalQueueOrder = queue
+                shuffleQueueAroundTrack(queue, currIdx)
+            } else if (!_isRandomMixEnabled.value) {
+                restoreOriginalQueueOrder()
+            }
+        }
         invalidateAndPrepareNextPlayer()
     }
 
@@ -2375,8 +2427,20 @@ class AudioPlayerEngine private constructor(private val context: Context) {
     fun setRandomMixEnabled(enabled: Boolean) {
         _isRandomMixEnabled.value = enabled
         prefs.edit().putBoolean("random_mix_enabled", enabled).apply()
-        if (enabled && !_isShuffle.value) {
-            _isShuffle.value = true
+        if (enabled) {
+            if (!_isShuffle.value) {
+                _isShuffle.value = true
+            }
+            val queue = _playlistQueue.value
+            if (queue.size > 1) {
+                val currIdx = if (currentQueueIndex in queue.indices && queue[currentQueueIndex].id == _currentTrack.value?.id) {
+                    currentQueueIndex
+                } else {
+                    queue.indexOfFirst { it.id == _currentTrack.value?.id }.coerceAtLeast(0)
+                }
+                if (originalQueueOrder.isEmpty()) originalQueueOrder = queue
+                shuffleQueueAroundTrack(queue, currIdx)
+            }
         }
         val activeTrack = _currentTrack.value
         randomMixExitCutMs = if (enabled && activeTrack != null && primaryPlayer != null) {
@@ -2756,16 +2820,79 @@ class AudioPlayerEngine private constructor(private val context: Context) {
         setBassBoost(next)
     }
 
+    private fun reapplyAudioFxState(targetPlayer: MediaPlayer?) {
+        val sessionId = currentAudioSessionId
+        if (sessionId == 0) return
+
+        val needsReinit = try {
+            equalizerFx == null ||
+                equalizerFx?.hasControl() == false ||
+                bassBoostFx == null ||
+                virtualizerFx == null
+        } catch (_: Exception) {
+            true
+        }
+
+        if (needsReinit) {
+            setupAudioFx(sessionId)
+            return
+        }
+
+        val canEnableEq = _eqEnabled.value && _isExternalAudioConnected.value
+        try {
+            equalizerFx?.enabled = canEnableEq
+            if (canEnableEq) {
+                applyEqualizerGains()
+            }
+        } catch (_: Exception) {
+            setupAudioFx(sessionId)
+            return
+        }
+
+        try {
+            bassBoostFx?.let { bb ->
+                bb.enabled = canEnableEq
+                if (bb.strengthSupported && canEnableEq) {
+                    bb.setStrength((_bassBoostLevel.value * 1000).toInt().coerceIn(0, 1000).toShort())
+                }
+            }
+        } catch (_: Exception) {}
+
+        try {
+            virtualizerFx?.let { virt ->
+                virt.enabled = _surround360Enabled.value
+                if (virt.strengthSupported && _surround360Enabled.value) {
+                    val mode = _spatialMode.value
+                    virt.setStrength((_surroundStrength.value * mode.virtualizerStrength * 1000).toInt().coerceIn(0, 1000).toShort())
+                }
+            }
+        } catch (_: Exception) {}
+
+        try {
+            if (targetPlayer != null) {
+                presetReverbFx?.let { reverb ->
+                    targetPlayer.attachAuxEffect(reverb.id)
+                    targetPlayer.setAuxEffectSendLevel(if (_selectedReverb.value != ReverbEffect.OFF) 1.0f else 0.0f)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun applyEqualizerGains() {
         if (!_eqEnabled.value || !_isExternalAudioConnected.value) return
         try {
             val eq = equalizerFx ?: return
             val numBands = eq.numberOfBands.toInt()
             val gains = _bandGains.value
+            val range = eq.bandLevelRange
+            val minMb = range.getOrElse(0) { (-1500).toShort() }.toInt()
+            val maxMb = range.getOrElse(1) { 1500.toShort() }.toInt()
 
             for (i in 0 until numBands.coerceAtMost(5)) {
-                val mB = (gains[i] * 100).toInt().toShort()
-                eq.setBandLevel(i.toShort(), mB)
+                try {
+                    val mB = (gains[i] * 100).toInt().coerceIn(minMb, maxMb).toShort()
+                    eq.setBandLevel(i.toShort(), mB)
+                } catch (_: Exception) {}
             }
         } catch (_: Exception) {}
     }

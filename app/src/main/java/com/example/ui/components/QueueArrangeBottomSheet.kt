@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,8 +39,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +77,15 @@ fun QueueArrangeBottomSheet(
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
+    val currentIdx = playlistQueue.indexOfFirst { it.id == currentTrack?.id }
+
+    LaunchedEffect(currentTrack?.id) {
+        if (playlistQueue.isNotEmpty() && currentIdx >= 0) {
+            val topIndex = (currentIdx - 1).coerceAtLeast(0)
+            listState.scrollToItem(topIndex)
+        }
+    }
 
     val totalDurationMs = playlistQueue.sumOf { it.durationMs }
     val totalMinutes = totalDurationMs / 1000 / 60
@@ -171,6 +183,7 @@ fun QueueArrangeBottomSheet(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(420.dp),
@@ -277,6 +290,7 @@ fun QueueArrangeBottomSheet(
                                         onClick = { onReorderQueue(idx, idx - 1) },
                                         enabled = idx > 0,
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .size(36.dp)
                                             .testTag("queue_move_up_$idx")
                                     ) {
@@ -293,6 +307,7 @@ fun QueueArrangeBottomSheet(
                                         onClick = { onReorderQueue(idx, idx + 1) },
                                         enabled = idx < playlistQueue.size - 1,
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .size(36.dp)
                                             .testTag("queue_move_down_$idx")
                                     ) {
@@ -308,6 +323,7 @@ fun QueueArrangeBottomSheet(
                                     IconButton(
                                         onClick = { onRemoveFromQueue(idx) },
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .size(36.dp)
                                             .testTag("queue_remove_$idx")
                                     ) {
